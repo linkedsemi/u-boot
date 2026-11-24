@@ -318,6 +318,14 @@ config JZ4780_EFUSE
 	help
 	  This selects support for the eFUSE on Ingenic JZ4780 SoCs.
 
+config LS2010_OTP
+	bool "Linkedsemi LS2010 Secure OTP driver"
+	depends on MISC
+	help
+	  Read and program the PSRT_028CW03D_B53B Secure OTP on LS2010.
+	  The OTP2 data window is exposed through UCLASS_MISC and can be
+	  used with the generic NVMEM helper.
+
 config LS2_SFP
 	bool "Layerscape Security Fuse Processor"
 	depends on FSL_LSCH2 || ARCH_LS1021A

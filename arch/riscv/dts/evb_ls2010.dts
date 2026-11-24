@@ -400,6 +400,28 @@
 			compatible = "syscon";
 			reg = <0x0 0x01300000 0x0 0x1000>;
 		};
+		otp: otp@1116000 {
+			compatible = "linkedsemi,ls2010-otp";
+			reg = <0x0 0x01116000 0x0 0x2000>;
+			reg-names = "otp";
+			linkedsemi,syscfg = <&cpu0_syscon>;
+			linkedsemi,dump-state;
+			linkedsemi,writable-range = <0x300 0x80>;
+			/* linkedsemi,relaxed-write; */
+
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			nvmem-layout {
+				compatible = "fixed-layout";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				uuid: uuid@b8 {
+					reg = <0xb8 0x10>;
+				};
+			};
+		};
 		cpu1_syscon: syscon@60500000 {
 			compatible = "syscon";
 			reg = <0x0 0x60500000 0x0 0x1000>;

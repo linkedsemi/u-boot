@@ -1485,6 +1485,15 @@ config CMD_MISC
 	  a MISC uclass driver. The command provides listing all MISC devices
 	  as well as read and write functionalities via their drivers.
 
+config CMD_OTP
+	bool "otp"
+	depends on LS2010_OTP
+	help
+	  Enable the "otp" command for the Linkedsemi LS2010 secure OTP.
+	  In addition to read and write access, this exposes segment policy
+	  queries and the one-way cde_lckwd / cde_lv2lck programming ioctls
+	  that the generic "misc" command cannot reach.
+
 config CMD_MMC
 	bool "mmc"
 	depends on MMC
