@@ -21,10 +21,6 @@
 		linux,initrd-end = <0x1 0x805e8000>;
 	};
 
-	aliases {
-		vuart0 = &vuart0;
-	};
-
 	memory@c0000000 {
 		device_type = "memory";
 		reg = <0x0 0xc0000000 0x1 0x00000000>;
@@ -362,31 +358,7 @@
 			snps,axi-max-burst-len = <16>;
 			status = "okay";
 		};
-		mbox0: mailbox@b0800000 {
-			compatible = "linkedsemi,ls-mbox";
-			reg = <0x0 0xb0800000 0x0 0x800>;
-			interrupts = <104 4>;
-			#mbox-cells = <5>;
-			tx-syscon = <&cpu1_syscon>;
-			rx-syscon = <&cpu0_syscon>;
-			tx-intr-set-offset = <0x2c4>;
-			rx-intr-clr-offset = <0x1f8>;
-			status = "okay";
 
-		};
-		vuart0: vuart@b0800810 {
-			compatible = "linkedsemi,ls-vuart";
-			reg = <0x0 0xb0800810 0x0 0x40>;
-			mboxes = <&mbox0 1 8 3 8 3>;
-			status = "okay";
-		};
-		kcs0: kcs@b0800800 {
-			compatible = "linkedsemi,ls-kcs-bmc";
-			reg = <0x0 0xb0800800 0x0 0x10>;
-			kcs_chan = <1>;
-			mboxes = <&mbox0 0 4 3 4 3>;
-			status = "okay";
-		};
 		// xhci0: usb@94000000 {
 		// 	compatible = "generic-xhci";
 		// 	reg = <0x0 0x94000000 0x0 0x10000>;
