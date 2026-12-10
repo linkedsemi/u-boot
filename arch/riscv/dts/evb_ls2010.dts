@@ -14,11 +14,11 @@
 		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl loglevel=8 ignore_loglevel dyndbg=\"file drivers/usb/host/xhci* +p; file drivers/usb/core/hub.c +p; file drivers/net/ethernet/stmicro/stmmac* +p;\"";
 		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl loglevel=8 ignore_loglevel dyndbg=\"file drivers/mmc/host/sdhci* +p; file drivers/mmc/core/core.c +p; file drivers/dma/* +p; file kernel/dma/* +p; file drivers/spi/spi-dw* +p;\"";
 		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl loglevel=8 ignore_loglevel sdhci.debug_quirks=0x02000060 dyndbg=\"file drivers/net/ethernet/stmicro/stmmac* +p;\"";
-		bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl loglevel=8 ignore_loglevel ";
+		bootargs = "earlycon console=ttyS0,115200 norandmaps no4lvl loglevel=8 ignore_loglevel ";
 		stdout-path = &uart12;
-		linux,initrd-start = <0x1 0x80000000>;
+		// linux,initrd-start = <0x1 0x80000000>;
 		// linux,initrd-end = <0x1 0x83700e00>; //xuantie-rootfs
-		linux,initrd-end = <0x1 0x805e8000>;
+		// linux,initrd-end = <0x1 0x805e8000>;
 	};
 
 	memory@c0000000 {
