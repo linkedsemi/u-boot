@@ -246,6 +246,15 @@ config DWC_ETH_QOS_INTEL
 	  The Synopsys Designware Ethernet QOS IP block with the specific
 	  configuration used in the Intel Elkhart-Lake soc.
 
+config DWC_ETH_QOS_LS2010
+	bool "Synopsys DWC Ethernet QOS device support for Linkedsemi LS2010"
+	depends on DWC_ETH_QOS
+	help
+	  The Synopsys Designware Ethernet QOS (GMAC 5.20) IP block with the
+	  specific configuration used in the Linkedsemi LS2010 SoC.  The RGMII
+	  pinmux, clock tree and resets of the MAC are programmed by the E906
+	  companion firmware, so this glue only maps the register window.
+
 config DWC_ETH_QOS_MTK
 	bool "Synopsys DWC Ethernet QOS device support for MediaTek SoCs"
 	depends on DWC_ETH_QOS && ARCH_MEDIATEK
