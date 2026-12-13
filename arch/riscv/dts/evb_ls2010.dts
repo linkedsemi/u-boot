@@ -211,48 +211,55 @@
 			reg-io-width = <4>;
 			status = "okay";
 		};
-		// rgmii0: ethernet@95000000 {
-		// 	compatible = "snps,dwmac","snps,dwmac-5.20";
-		// 	reg = <0x0 0x95000000 0x0 0x4000>;
-		// 	interrupts = <101 4>;
-		// 	interrupt-names = "macirq";
-		// 	phy-mode = "rgmii";
-		// 	rx-fifo-depth = <2048>;
-		// 	tx-fifo-depth = <2048>;
-		// 	snps,ps-speed = <1000>;
-		// 	snps,tso;
-		// 	snps,txpbl = <16>;
-		// 	snps,rxpbl = <16>;
-		// 	status = "okay";
+		rgmii0: ethernet@95000000 {
+			compatible = "snps,dwmac-5.20";
+			reg = <0x0 0x95000000 0x0 0x4000>;
+			interrupts = <101 4>;
+			interrupt-names = "macirq";
+			/*
+			 * The SoC side RGMII delay lines are left disabled by the
+			 * E906 firmware (periph_sys eth0_ctrl tx_dly_en/rx_dly_en
+			 * are 0), so both delays have to come from the PHY.
+			 * "rgmii-id" makes the RTL8211F insert its internal
+			 * TX and RX delays (drivers/net/phy/realtek.c).
+			 */
+			phy-mode = "rgmii-id";
+			phy-handle = <&phy0>;
+			max-speed = <1000>;
+			/*
+			 * No snps,clk-csr here: the DWMAC5 driver takes the
+			 * MAC_MDIO_Address.CR field from eqos_ls2010_config
+			 * (drivers/net/dwc_eth_qos_ls2010.c), not from DT.
+			 */
+			rx-fifo-depth = <2048>;
+			tx-fifo-depth = <2048>;
+			snps,ps-speed = <1000>;
+			snps,tso;
+			snps,txpbl = <16>;
+			snps,rxpbl = <16>;
+			status = "okay";
 
-		// 	// snps,mtl-rx-config = <&mtl_rx_setup_1>;
-		// 	// snps,mtl-tx-config = <&mtl_tx_setup_1>;
-		// 	// snps,axi-config = <&stmmac_axi_config_0>;
-		// 	// stmmac_axi_config_0: stmmac-axi-config {
-		// 	// 	snps,wr_osr_lmt = <0x7>;
-		// 	// 	snps,rd_osr_lmt = <0x7>;
-		// 	// 	snps,blen = <0 0 0 0 16 8 4>;
-		// 	// };
-		// 	// mtl_rx_setup_1: rx-queues-config {
-		// 	// 	snps,rx-queues-to-use = <4>;
-		// 	// 	queue0 {};
-		// 	// 	queue1 {};
-		// 	// 	queue2 {};
-		// 	// 	queue3 {};
-		// 	// };
+			// snps,mtl-rx-config = <&mtl_rx_setup_1>;
+			// snps,mtl-tx-config = <&mtl_tx_setup_1>;
+			// snps,axi-config = <&stmmac_axi_config_0>;
+			// stmmac_axi_config_0: stmmac-axi-config {
+			// 	snps,wr_osr_lmt = <0x7>;
+			// 	snps,rd_osr_lmt = <0x7>;
+			// 	snps,blen = <0 0 0 0 16 8 4>;
+			// };
 
-		// 	// mtl_tx_setup_1: tx-queues-config {
-		// 	// 	snps,tx-queues-to-use = <4>;
-		// 	// 	queue0 {};
-		// 	// 	queue1 {};
-		// 	// 	queue2 {};
-		// 	// 	queue3 {};
-		// 	// };
-		// 	fixed-link {
-		// 		speed = <1000>;
-		// 		full-duplex;
-		// 	};
-		// };
+			mdio {
+				compatible = "snps,dwmac-mdio";
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				phy0: ethernet-phy@6 {
+					compatible = "ethernet-phy-id001c.c916",
+						     "ethernet-phy-ieee802.3-c22";
+					reg = <6>;
+				};
+			};
+		};
 		// sgmii0: ethernet@65000000 {
 		// 	compatible = "snps,dwmac","snps,dwmac-5.20";
 		// 	reg = <0x0 0x65000000 0x0 0x10000>;
