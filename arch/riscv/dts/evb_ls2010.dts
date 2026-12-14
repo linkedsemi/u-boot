@@ -21,9 +21,21 @@
 		// linux,initrd-end = <0x1 0x805e8000>;
 	};
 
+	aliases {
+		ethernet0 = &rgmii0;
+		ethernet1 = &sgmii0;
+	};
+
+	/*
+	 * 2 GiB of DDR at 0xc0000000, with the last 1 MiB left out of the
+	 * memory node.  The window is identical to the Linux memory node
+	 * (arch/riscv/boot/dts/linkedsemi/ls2010-common.dtsi), so the
+	 * dwc_eth_qos descriptors and packet buffers handed to the DWMAC DMA
+	 * are allocated in the same address range under both bootloaders.
+	 */
 	memory@c0000000 {
 		device_type = "memory";
-		reg = <0x0 0xc0000000 0x0 0x80000000>;
+		reg = <0x0 0xc0000000 0x0 0x7ff00000>;
 	};
 	reserved-memory {
 		#address-cells = <2>;
@@ -212,7 +224,7 @@
 			status = "okay";
 		};
 		rgmii0: ethernet@95000000 {
-			compatible = "snps,dwmac-5.20";
+			compatible = "linkedsemi,ls2010-dwmac-rgmii";
 			reg = <0x0 0x95000000 0x0 0x4000>;
 			interrupts = <101 4>;
 			interrupt-names = "macirq";
@@ -226,27 +238,26 @@
 			phy-mode = "rgmii-id";
 			phy-handle = <&phy0>;
 			max-speed = <1000>;
-			/*
-			 * No snps,clk-csr here: the DWMAC5 driver takes the
-			 * MAC_MDIO_Address.CR field from eqos_ls2010_config
-			 * (drivers/net/dwc_eth_qos_ls2010.c), not from DT.
-			 */
-			rx-fifo-depth = <2048>;
-			tx-fifo-depth = <2048>;
-			snps,ps-speed = <1000>;
-			snps,tso;
-			snps,txpbl = <16>;
-			snps,rxpbl = <16>;
 			status = "okay";
-
+			/*
+			 * Linux supports, u-boot driver does not.  The u-boot glue
+			 * expresses the same tuning in C
+			 * (drivers/net/dwc_eth_qos_ls2010.c: eqos_config plus the
+			 * eqos_start_dma_tune op), so these stay out of the dtb.
+			 */
+			// snps,clk-csr = <6>;			/* EQOS_LS2010_MDIO_CR_200MHZ */
+			// rx-fifo-depth = <4096>;		/* EQOS_LS2010_FIFO_SZ */
+			// tx-fifo-depth = <4096>;		/* EQOS_LS2010_FIFO_SZ */
+			// snps,txpbl = <32>;			/* EQOS_LS2010_PBL */
+			// snps,rxpbl = <32>;			/* EQOS_LS2010_PBL */
+			// snps,wr_osr_lmt = <0x7>;		/* EQOS_LS2010_OSR_LMT */
+			// snps,rd_osr_lmt = <0x7>;		/* EQOS_LS2010_OSR_LMT */
+			// snps,blen = <32 16 8 4 0 0 0>;	/* sysbus mode BLEN bits */
+			// snps,ps-speed = <1000>;
+			// snps,tso;
 			// snps,mtl-rx-config = <&mtl_rx_setup_1>;
 			// snps,mtl-tx-config = <&mtl_tx_setup_1>;
 			// snps,axi-config = <&stmmac_axi_config_0>;
-			// stmmac_axi_config_0: stmmac-axi-config {
-			// 	snps,wr_osr_lmt = <0x7>;
-			// 	snps,rd_osr_lmt = <0x7>;
-			// 	snps,blen = <0 0 0 0 16 8 4>;
-			// };
 
 			mdio {
 				compatible = "snps,dwmac-mdio";
@@ -260,48 +271,47 @@
 				};
 			};
 		};
-		// sgmii0: ethernet@65000000 {
-		// 	compatible = "snps,dwmac","snps,dwmac-5.20";
-		// 	reg = <0x0 0x65000000 0x0 0x10000>;
-		// 	interrupts = <13 4>;
-		// 	interrupt-names = "macirq";
-		// 	phy-mode = "sgmii";
-		// 	rx-fifo-depth = <2048>;
-		// 	tx-fifo-depth = <2048>;
-		// 	snps,ps-speed = <1000>;
-		// 	snps,tso;
-		// 	snps,txpbl = <16>;
-		// 	snps,rxpbl = <16>;
-		// 	status = "okay";
 
-		// 	snps,mtl-rx-config = <&mtl_rx_setup_1>;
-		// 	snps,mtl-tx-config = <&mtl_tx_setup_1>;
-		// 	snps,axi-config = <&stmmac_axi_config_0>;
-		// 	stmmac_axi_config_0: stmmac-axi-config {
-		// 		snps,wr_osr_lmt = <0x7>;
-		// 		snps,rd_osr_lmt = <0x7>;
-		// 		snps,blen = <0 0 0 0 16 8 4>;
-		// 	};
-		// 	mtl_rx_setup_1: rx-queues-config {
-		// 		snps,rx-queues-to-use = <4>;
-		// 		queue0 {};
-		// 		queue1 {};
-		// 		queue2 {};
-		// 		queue3 {};
-		// 	};
+		sgmii0: ethernet@65000000 {
+			compatible = "linkedsemi,ls2010-dwmac-sgmii";
+			reg = <0x0 0x65000000 0x0 0x10000>;
+			interrupts = <13 4>;
+			interrupt-names = "macirq";
+			phy-mode = "sgmii";
+			phy-handle = <&sgmii0_phy>;
+			max-speed = <1000>;
+			status = "okay";
+			/*
+			 * Linux supports, u-boot driver does not.  The u-boot glue
+			 * expresses the same tuning in C
+			 * (drivers/net/dwc_eth_qos_ls2010.c: eqos_config plus the
+			 * eqos_start_dma_tune op), so these stay out of the dtb.
+			 */
+			// snps,clk-csr = <4>;			/* CR_150_250 */
+			// rx-fifo-depth = <4096>;		/* EQOS_LS2010_FIFO_SZ */
+			// tx-fifo-depth = <4096>;		/* EQOS_LS2010_FIFO_SZ */
+			// snps,txpbl = <32>;			/* EQOS_LS2010_PBL */
+			// snps,rxpbl = <32>;			/* EQOS_LS2010_PBL */
+			// snps,wr_osr_lmt = <0x7>;		/* EQOS_LS2010_OSR_LMT */
+			// snps,rd_osr_lmt = <0x7>;		/* EQOS_LS2010_OSR_LMT */
+			// snps,blen = <32 16 8 4 0 0 0>;	/* sysbus mode BLEN bits */
+			// snps,ps-speed = <1000>;
+			// snps,mtl-rx-config = <&mtl_rx_setup_1>;
+			// snps,mtl-tx-config = <&mtl_tx_setup_1>;
+			// snps,axi-config = <&stmmac_axi_config_0>;
 
-		// 	mtl_tx_setup_1: tx-queues-config {
-		// 		snps,tx-queues-to-use = <4>;
-		// 		queue0 {};
-		// 		queue1 {};
-		// 		queue2 {};
-		// 		queue3 {};
-		// 	};
-		// 	fixed-link {
-		// 		speed = <1000>;
-		// 		full-duplex;
-		// 	};
-		// };
+			mdio {
+				compatible = "snps,dwmac-mdio";
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				sgmii0_phy: ethernet-phy@7 {
+					compatible = "ethernet-phy-id001c.c916",
+						     "ethernet-phy-ieee802.3-c22";
+					reg = <7>;
+				};
+			};
+		};
 
 		sdhci: mmc@92000000 {
 			compatible = "snps,dwcmshc-sdhci";
