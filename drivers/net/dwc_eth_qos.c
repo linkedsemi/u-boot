@@ -1018,6 +1018,14 @@ static int eqos_start(struct udevice *dev)
 	addr64 = (ulong)eqos_get_desc(eqos, EQOS_DESCRIPTORS_RX - 1, true);
 	writel(lower_32_bits(addr64), &eqos->dma_regs->ch0_rxdesc_tail_pointer);
 
+	if (eqos->config->ops->eqos_start_pcs) {
+		ret = eqos->config->ops->eqos_start_pcs(dev);
+		if (ret < 0) {
+			pr_err("eqos_start_pcs() failed: %d\n", ret);
+			goto err_shutdown_phy;
+		}
+	}
+
 	/* Enable everything */
 	setbits_le32(&eqos->dma_regs->ch0_tx_control,
 		     EQOS_DMA_CH0_TX_CONTROL_ST);
