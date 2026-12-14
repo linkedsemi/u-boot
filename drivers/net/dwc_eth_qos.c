@@ -1681,8 +1681,12 @@ static const struct udevice_id eqos_ids[] = {
 #endif
 #if IS_ENABLED(CONFIG_DWC_ETH_QOS_LS2010)
 	{
-		.compatible = "snps,dwmac-5.20",
-		.data = (ulong)&eqos_ls2010_config
+		.compatible = "linkedsemi,ls2010-dwmac-rgmii",
+		.data = (ulong)&eqos_ls2010_rgmii_config
+	},
+	{
+		.compatible = "linkedsemi,ls2010-dwmac-sgmii",
+		.data = (ulong)&eqos_ls2010_sgmii_config
 	},
 #endif
 	{ }

@@ -320,4 +320,5 @@ extern struct eqos_config eqos_jh7110_config;
 extern struct eqos_config eqos_adi_config;
 extern struct eqos_config eqos_mtk_config;
 extern struct eqos_config eqos_sunxi_config;
-extern struct eqos_config eqos_ls2010_config;
+extern struct eqos_config eqos_ls2010_rgmii_config;
+extern struct eqos_config eqos_ls2010_sgmii_config;
