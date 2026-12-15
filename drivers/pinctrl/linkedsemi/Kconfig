@@ -1,0 +1,4 @@
+config PINCTRL_LS2010
+	bool "LinkedSemi LS2010 pin controller"
+	depends on PINCTRL
+	select PINCTRL_GENERIC

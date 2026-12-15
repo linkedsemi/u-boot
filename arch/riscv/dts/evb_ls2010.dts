@@ -1,5 +1,8 @@
 /dts-v1/;
 
+#include <dt-bindings/clock/linkedsemi,ls2010-cpu1.h>
+#include <dt-bindings/clock/linkedsemi,ls2010-periph.h>
+
 / {
 	compatible = "linkedsemi,bmc";
 	#address-cells = <2>;
@@ -223,41 +226,58 @@
 			reg-io-width = <4>;
 			status = "okay";
 		};
+		pinctrl: pinctrl@a0003000 {
+			compatible = "linkedsemi,ls2010-pinctrl";
+			reg = <0x0 0xa0003000 0x0 0xc00>;
+
+			rgmii0_default: rgmii0-default {
+				groups = "rgmii0_rxck", "rgmii0_rxctl",
+					 "rgmii0_rxd0", "rgmii0_rxd1",
+					 "rgmii0_rxd2", "rgmii0_rxd3",
+					 "rgmii0_txck", "rgmii0_txctl",
+					 "rgmii0_txd0", "rgmii0_txd1",
+					 "rgmii0_txd2", "rgmii0_txd3",
+					 "mdc0", "mdio0";
+				function = "rgmii0";
+			};
+
+			mdio2_default: mdio2-default {
+				groups = "mdc2", "mdio2";
+				function = "mdio2";
+			};
+		};
+
+		gpio0: gpio@a0003000 {
+			compatible = "linkedsemi,ls2010-gpio";
+			reg = <0x0 0xa0003000 0x0 0xc00>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <254>;
+			status = "okay";
+		};
+
 		rgmii0: ethernet@95000000 {
 			compatible = "linkedsemi,ls2010-dwmac-rgmii";
 			reg = <0x0 0x95000000 0x0 0x4000>;
 			interrupts = <101 4>;
 			interrupt-names = "macirq";
-			/*
-			 * The SoC side RGMII delay lines are left disabled by the
-			 * E906 firmware (periph_sys eth0_ctrl tx_dly_en/rx_dly_en
-			 * are 0), so both delays have to come from the PHY.
-			 * "rgmii-id" makes the RTL8211F insert its internal
-			 * TX and RX delays (drivers/net/phy/realtek.c).
-			 */
-			phy-mode = "rgmii-id";
+			pinctrl-names = "default";
+			pinctrl-0 = <&rgmii0_default>;
+			phy-mode = "rgmii";
 			phy-handle = <&phy0>;
 			max-speed = <1000>;
+			clocks = <&clk_periph LS2010_CLK_PERIPH_ETH0_AXI>,
+				 <&clk_periph LS2010_CLK_PERIPH_ETH0_AHB>,
+				 <&clk_periph LS2010_CLK_PERIPH_ETH0_TX>,
+				 <&clk_periph LS2010_CLK_PERIPH_ETH0_RX>,
+				 <&clk_periph LS2010_CLK_PERIPH_ETH0_RMII_REF>;
+			clock-names = "stmmaceth", "pclk", "tx", "rx", "rmii";
+			resets = <&rst_periph 0>, <&rst_periph 2>,
+				 <&rst_periph 4>;
+			reset-names = "tx", "rx", "rmii";
+			linkedsemi,periph-sys = <&periph_syscon>;
+			linkedsemi,cpu1-sys = <&cpu1_syscon>;
 			status = "okay";
-			/*
-			 * Linux supports, u-boot driver does not.  The u-boot glue
-			 * expresses the same tuning in C
-			 * (drivers/net/dwc_eth_qos_ls2010.c: eqos_config plus the
-			 * eqos_start_dma_tune op), so these stay out of the dtb.
-			 */
-			// snps,clk-csr = <6>;			/* EQOS_LS2010_MDIO_CR_200MHZ */
-			// rx-fifo-depth = <4096>;		/* EQOS_LS2010_FIFO_SZ */
-			// tx-fifo-depth = <4096>;		/* EQOS_LS2010_FIFO_SZ */
-			// snps,txpbl = <32>;			/* EQOS_LS2010_PBL */
-			// snps,rxpbl = <32>;			/* EQOS_LS2010_PBL */
-			// snps,wr_osr_lmt = <0x7>;		/* EQOS_LS2010_OSR_LMT */
-			// snps,rd_osr_lmt = <0x7>;		/* EQOS_LS2010_OSR_LMT */
-			// snps,blen = <32 16 8 4 0 0 0>;	/* sysbus mode BLEN bits */
-			// snps,ps-speed = <1000>;
-			// snps,tso;
-			// snps,mtl-rx-config = <&mtl_rx_setup_1>;
-			// snps,mtl-tx-config = <&mtl_tx_setup_1>;
-			// snps,axi-config = <&stmmac_axi_config_0>;
 
 			mdio {
 				compatible = "snps,dwmac-mdio";
@@ -277,28 +297,25 @@
 			reg = <0x0 0x65000000 0x0 0x10000>;
 			interrupts = <13 4>;
 			interrupt-names = "macirq";
+			pinctrl-names = "default";
+			pinctrl-0 = <&mdio2_default>;
 			phy-mode = "sgmii";
 			phy-handle = <&sgmii0_phy>;
 			max-speed = <1000>;
+			clocks = <&clk_cpu1 LS2010_CLK_CPU1_SGETH0_AXI>,
+				 <&clk_cpu1 LS2010_CLK_CPU1_SGETH0_AHB>,
+				 <&clk_cpu1 LS2010_CLK_CPU1_SGETH0_TX>,
+				 <&clk_cpu1 LS2010_CLK_CPU1_SGETH0_RX>,
+				 <&clk_cpu1 LS2010_CLK_CPU1_SGETH0_125_TX>,
+				 <&clk_cpu1 LS2010_CLK_CPU1_SGETH0_125_RX>;
+			clock-names = "stmmaceth", "pclk", "tx", "rx",
+				      "tx125", "rx125";
+			resets = <&rst_cpu1 0>, <&rst_cpu1 1>,
+				 <&rst_cpu1 2>, <&rst_cpu1 3>;
+			reset-names = "tx", "rx", "tx125", "rx125";
+			linkedsemi,cpu1-sys = <&cpu1_syscon>;
+			linkedsemi,cpu0-sys = <&cpu0_syscon>;
 			status = "okay";
-			/*
-			 * Linux supports, u-boot driver does not.  The u-boot glue
-			 * expresses the same tuning in C
-			 * (drivers/net/dwc_eth_qos_ls2010.c: eqos_config plus the
-			 * eqos_start_dma_tune op), so these stay out of the dtb.
-			 */
-			// snps,clk-csr = <4>;			/* CR_150_250 */
-			// rx-fifo-depth = <4096>;		/* EQOS_LS2010_FIFO_SZ */
-			// tx-fifo-depth = <4096>;		/* EQOS_LS2010_FIFO_SZ */
-			// snps,txpbl = <32>;			/* EQOS_LS2010_PBL */
-			// snps,rxpbl = <32>;			/* EQOS_LS2010_PBL */
-			// snps,wr_osr_lmt = <0x7>;		/* EQOS_LS2010_OSR_LMT */
-			// snps,rd_osr_lmt = <0x7>;		/* EQOS_LS2010_OSR_LMT */
-			// snps,blen = <32 16 8 4 0 0 0>;	/* sysbus mode BLEN bits */
-			// snps,ps-speed = <1000>;
-			// snps,mtl-rx-config = <&mtl_rx_setup_1>;
-			// snps,mtl-tx-config = <&mtl_tx_setup_1>;
-			// snps,axi-config = <&stmmac_axi_config_0>;
 
 			mdio {
 				compatible = "snps,dwmac-mdio";
@@ -412,6 +429,10 @@
 				};
 			};
 		};
+		periph_syscon: syscon@96000000 {
+			compatible = "syscon";
+			reg = <0x0 0x96000000 0x0 0x1000>;
+		};
 		cpu1_syscon: syscon@60500000 {
 			compatible = "syscon";
 			reg = <0x0 0x60500000 0x0 0x1000>;
@@ -419,6 +440,64 @@
 		pipe_syscon: syscon@90928000 {
 			compatible = "syscon";
 			reg = <0x0 0x90928000 0x0 0x1000>;
+		};
+		clk_cpu0: clock-controller@1300000 {
+			compatible = "linkedsemi,ls2010-cpu0-clk";
+			reg = <0x0 0x1300000 0x0 0x1000>;
+			#clock-cells = <1>;
+		};
+		clk_cpu1: clock-controller@60500000 {
+			compatible = "linkedsemi,ls2010-cpu1-clk";
+			reg = <0x0 0x60500000 0x0 0x1000>,
+			      <0x0 0x1300000 0x0 0x1000>;
+			#clock-cells = <1>;
+		};
+		clk_ddr: clock-controller@a4020000 {
+			compatible = "linkedsemi,ls2010-ddr-clk";
+			reg = <0x0 0xa4020000 0x0 0x1000>,
+			      <0x0 0x60500000 0x0 0x1000>;
+			#clock-cells = <1>;
+		};
+		clk_periph: clock-controller@96000000 {
+			compatible = "linkedsemi,ls2010-periph-clk";
+			reg = <0x0 0x96000000 0x0 0x1000>,
+			      <0x0 0x60500000 0x0 0x1000>;
+			#clock-cells = <1>;
+		};
+		clk_pipe: clock-controller@90928000 {
+			compatible = "linkedsemi,ls2010-pipe-clk";
+			reg = <0x0 0x90928000 0x0 0x1000>,
+			      <0x0 0x60500000 0x0 0x1000>;
+			#clock-cells = <1>;
+		};
+		rst_cpu0: reset-controller@1300000 {
+			compatible = "linkedsemi,ls2010-cpu0-reset";
+			reg = <0x0 0x1300000 0x0 0x1000>;
+			#reset-cells = <1>;
+		};
+		rst_cpu1: reset-controller@60500000 {
+			compatible = "linkedsemi,ls2010-cpu1-reset";
+			reg = <0x0 0x60500000 0x0 0x1000>,
+			      <0x0 0x1300000 0x0 0x1000>;
+			#reset-cells = <1>;
+		};
+		rst_ddr: reset-controller@a4020000 {
+			compatible = "linkedsemi,ls2010-ddr-reset";
+			reg = <0x0 0xa4020000 0x0 0x1000>,
+			      <0x0 0x60500000 0x0 0x1000>;
+			#reset-cells = <1>;
+		};
+		rst_periph: reset-controller@96000000 {
+			compatible = "linkedsemi,ls2010-periph-reset";
+			reg = <0x0 0x96000000 0x0 0x1000>,
+			      <0x0 0x60500000 0x0 0x1000>;
+			#reset-cells = <1>;
+		};
+		rst_pipe: reset-controller@90928000 {
+			compatible = "linkedsemi,ls2010-pipe-reset";
+			reg = <0x0 0x90928000 0x0 0x1000>,
+			      <0x0 0x60500000 0x0 0x1000>;
+			#reset-cells = <1>;
 		};
 
     };
