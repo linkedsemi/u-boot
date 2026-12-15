@@ -3,7 +3,13 @@
  * Copyright (C) 2024 Maksim Kiselev <bigunclemax@gmail.com>
  */
 
+#include <asm/io.h>
+#include <linux/kernel.h>
+#include <linux/delay.h>
 #include <clk.h>
+#include <reset.h>
+#include <dm/pinctrl.h>
+#include <linkedsemi/clk-ls2010.h>
 #include <dm.h>
 #include <linux/bitfield.h>
 #include <linux/sizes.h>
@@ -114,6 +120,38 @@
 
 #define FLAG_IO_FIXED_1V8		BIT(0)
 
+/* Linkedsemi LS2010 eMMC clock control */
+#define LS2010_CLOCK_PLL_EN		0x0008
+#define LS2010_TX_SRC_HZ		200000000
+#define LS2010_SETTLE_US		1100
+#define LS2010_RELOAD			2
+#define LS2010_TAP_PRELOAD		0x00040080
+
+#define LS2010_PIPE_TX_CFG		0x144
+#define LS2010_PIPE_TAP			0x148
+#define LS2010_PIPE_CTRL		0x14c
+
+#define LS2010_MSHC_CTRL_R		0x508
+#define LS2010_CMD_CONFLICT_CHECK	BIT(0)
+#define LS2010_EMMC_CTRL_R		0x52c
+#define LS2010_CARD_IS_EMMC		BIT(0)
+#define LS2010_EMMC_RST_N		BIT(2)
+#define LS2010_EMMC_RST_N_OE		BIT(3)
+
+struct ls2010_emmc_gear {
+	u32 max_hz;
+	u32 tx_cfg;
+	u32 tap;
+	u32 rx_src;
+	u32 rx_div;
+};
+
+static const struct ls2010_emmc_gear ls2010_emmc_gears[] = {
+	{  25000000u, 0x02000000u, 0x00000000u, 4u, 0u },
+	{  66666667u, 0x04000000u, 0x00020436u, 2u, 3u },
+	{ 200000000u, 0x04000000u, 0x00016c33u, 2u, 1u },
+};
+
 #define BOUNDARY_OK(addr, len) \
 	(((addr) | (SZ_128M - 1)) == (((addr) + (len) - 1) | (SZ_128M - 1)))
 
@@ -122,6 +160,11 @@ struct snps_sdhci_plat {
 	struct mmc mmc;
 	u16 delay_line;
 	u16 flags;
+	bool is_ls2010;
+	void *pipe_base;
+	struct clk clks[6];
+	struct reset_ctl rsts[6];
+	u32 last_rate;
 };
 
 /*
@@ -208,6 +251,267 @@ static void snps_sdhci_set_phy(struct sdhci_host *host)
 	sdhci_writeb(host, FIELD_PREP(PHY_DLL_CNFG1_SLVDLY_MASK, PHY_DLL_CNFG1_SLVDLY) |
 		     PHY_DLL_CNFG1_WAITCYCLE, PHY_DLL_CNFG1_R);
 }
+
+static const struct ls2010_emmc_gear *ls2010_pick_gear(u32 hz)
+{
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(ls2010_emmc_gears) - 1; i++)
+		if (hz <= ls2010_emmc_gears[i].max_hz)
+			return &ls2010_emmc_gears[i];
+
+	return &ls2010_emmc_gears[ARRAY_SIZE(ls2010_emmc_gears) - 1];
+}
+
+static void ls2010_vendor_init(struct sdhci_host *host)
+{
+	u16 val;
+
+	val = sdhci_readw(host, LS2010_MSHC_CTRL_R);
+	sdhci_writew(host, val & ~LS2010_CMD_CONFLICT_CHECK,
+		     LS2010_MSHC_CTRL_R);
+	val = sdhci_readw(host, LS2010_EMMC_CTRL_R);
+	val |= LS2010_CARD_IS_EMMC | LS2010_EMMC_RST_N |
+	       LS2010_EMMC_RST_N_OE;
+	sdhci_writew(host, val, LS2010_EMMC_CTRL_R);
+}
+
+static const char * const ls2010_clk_names[] = {
+	"axi", "ahb", "core", "tm", "tx", "rx",
+};
+
+static int ls2010_clk_set_parent(struct clk *clk, const char *parent)
+{
+	int ret;
+
+	ret = ls2010_emmc_clk_mux_set_parent(clk, parent);
+	if (ret)
+		printf("ls2010 sdhci: set parent %s for %s failed: %d\n",
+		       parent, clk->dev->name, ret);
+	return ret;
+}
+
+static int ls2010_init_framework(struct udevice *dev,
+				 struct snps_sdhci_plat *plat)
+{
+	int i, ret;
+
+	ret = pinctrl_select_state(dev, "default");
+	if (ret) {
+		printf("ls2010 sdhci: pinctrl default failed: %d\n", ret);
+		return ret;
+	}
+
+	for (i = 0; i < ARRAY_SIZE(ls2010_clk_names); i++) {
+		ret = clk_get_by_name(dev, ls2010_clk_names[i], &plat->clks[i]);
+		if (ret) {
+			printf("ls2010 sdhci: clock %s missing: %d\n",
+			       ls2010_clk_names[i], ret);
+			return ret;
+		}
+		ret = reset_get_by_name(dev, ls2010_clk_names[i], &plat->rsts[i]);
+		if (ret) {
+			printf("ls2010 sdhci: reset %s missing: %d\n",
+			       ls2010_clk_names[i], ret);
+			return ret;
+		}
+	}
+
+	for (i = 0; i < ARRAY_SIZE(ls2010_clk_names); i++) {
+		ret = reset_assert(&plat->rsts[i]);
+		if (ret)
+			return ret;
+	}
+	udelay(20);
+
+	ret = ls2010_clk_set_parent(&plat->clks[4], "clk_cpll_200m");
+	if (ret)
+		return ret;
+	ret = ls2010_clk_set_parent(&plat->clks[2], "clk_cpll_200m");
+	if (ret)
+		return ret;
+	ret = ls2010_clk_set_parent(&plat->clks[3], "clk_xtal_25m");
+	if (ret)
+		return ret;
+	ret = ls2010_clk_set_parent(&plat->clks[5], "pad_emmc_sd_clk_i");
+	if (ret)
+		return ret;
+
+	ret = clk_set_rate(&plat->clks[2], 200000000);
+	if (ret < 0 && ret != -ENOSYS)
+		return ret;
+	ret = clk_set_rate(&plat->clks[3], 25000000);
+	if (ret < 0 && ret != -ENOSYS)
+		return ret;
+	ret = clk_set_rate(&plat->clks[4], EMMC_MIN_FREQ);
+	if (ret < 0 && ret != -ENOSYS)
+		return ret;
+	ret = clk_set_rate(&plat->clks[5], 25000000);
+	if (ret < 0 && ret != -ENOSYS)
+		return ret;
+
+	for (i = 0; i < ARRAY_SIZE(ls2010_clk_names); i++) {
+		ret = clk_enable(&plat->clks[i]);
+		if (ret && ret != -ENOSYS)
+			return ret;
+	}
+	udelay(20);
+
+	for (i = 0; i < ARRAY_SIZE(ls2010_clk_names); i++) {
+		ret = reset_deassert(&plat->rsts[i]);
+		if (ret)
+			return ret;
+	}
+	udelay(20);
+
+	printf("ls2010 sdhci: framework core=%lu tm=%lu tx=%lu rx=%lu\n",
+	       clk_get_rate(&plat->clks[2]), clk_get_rate(&plat->clks[3]),
+	       clk_get_rate(&plat->clks[4]), clk_get_rate(&plat->clks[5]));
+	return 0;
+}
+
+static int ls2010_load_clk(struct sdhci_host *host,
+			   struct snps_sdhci_plat *plat, u32 clk)
+{
+	const struct ls2010_emmc_gear *gear;
+	struct clk *tx = &plat->clks[4];
+	struct clk *rx = &plat->clks[5];
+	u8 *base = plat->pipe_base;
+	u32 base_hz, rx_hz;
+	int ret;
+
+	ret = clk_disable(tx);
+	if (ret && ret != -ENOSYS)
+		return ret;
+	ret = clk_disable(rx);
+	if (ret && ret != -ENOSYS)
+		return ret;
+
+	ret = clk_set_rate(tx, clk);
+	if (ret < 0 && ret != -ENOSYS)
+		return ret;
+	base_hz = clk_get_rate(tx);
+	if (!base_hz) {
+		printf("ls2010 sdhci: tx clock rate is zero\n");
+		return -EINVAL;
+	}
+	gear = ls2010_pick_gear(base_hz);
+
+	if (gear->rx_src == 2u) {
+		ret = ls2010_clk_set_parent(rx, "clk_cpll_200m");
+		if (ret)
+			return ret;
+		rx_hz = LS2010_TX_SRC_HZ / (gear->rx_div + 1u);
+	} else {
+		ret = ls2010_clk_set_parent(rx, "pad_emmc_sd_clk_i");
+		if (ret)
+			return ret;
+		rx_hz = 25000000u;
+	}
+	ret = clk_set_rate(rx, rx_hz);
+	if (ret < 0 && ret != -ENOSYS)
+		return ret;
+
+	writel(gear->tx_cfg, base + LS2010_PIPE_TX_CFG);
+	writel(gear->tap | LS2010_TAP_PRELOAD, base + LS2010_PIPE_TAP);
+	ret = clk_enable(tx);
+	if (ret && ret != -ENOSYS)
+		return ret;
+	ret = clk_enable(rx);
+	if (ret && ret != -ENOSYS)
+		return ret;
+	writel(gear->tap, base + LS2010_PIPE_TAP);
+	writel(0, base + LS2010_PIPE_CTRL);
+
+	if (clk_get_rate(rx) != rx_hz) {
+		printf("ls2010 sdhci: rx clock %lu != %u\n",
+		       clk_get_rate(rx), rx_hz);
+		return -EINVAL;
+	}
+	if (readl(base + LS2010_PIPE_TX_CFG) != gear->tx_cfg ||
+	    readl(base + LS2010_PIPE_TAP) != gear->tap) {
+		printf("ls2010 sdhci: delay line did not stick\n");
+		return -EINVAL;
+	}
+
+	if (plat->last_rate != base_hz) {
+		plat->last_rate = base_hz;
+		printf("ls2010 sdhci: tx=%u rx=%u tx_cfg=0x%08x tap=0x%08x\n",
+		       base_hz, rx_hz, gear->tx_cfg, gear->tap);
+	}
+	return 0;
+}
+
+static void ls2010_sdhci_set_clock(struct sdhci_host *host, u32 div_arg)
+{
+	struct snps_sdhci_plat *plat = dev_get_plat(host->mmc->dev);
+	u32 clk = host->mmc->clock;
+	int i, ret = 0;
+
+	if (!plat->pipe_base || !clk)
+		return;
+
+	for (i = 0; i < LS2010_RELOAD; i++) {
+		sdhci_writew(host, 0, SDHCI_CLOCK_CONTROL);
+		sdhci_writew(host, SDHCI_CLOCK_INT_EN |
+			     LS2010_CLOCK_PLL_EN, SDHCI_CLOCK_CONTROL);
+		ret = ls2010_load_clk(host, plat, clk);
+		sdhci_writew(host, SDHCI_CLOCK_INT_EN |
+			     SDHCI_CLOCK_CARD_EN | LS2010_CLOCK_PLL_EN,
+			     SDHCI_CLOCK_CONTROL);
+		udelay(LS2010_SETTLE_US);
+	}
+	if (ret)
+		printf("ls2010 sdhci: set clock %u Hz failed: %d\n", clk, ret);
+}
+
+static int ls2010_sdhci_set_ios_post(struct sdhci_host *host)
+{
+	struct mmc *mmc = host->mmc;
+	u16 reg;
+
+	if (mmc->clock && !mmc->clk_disable)
+		sdhci_writew(host, SDHCI_CLOCK_INT_EN |
+			     SDHCI_CLOCK_CARD_EN | LS2010_CLOCK_PLL_EN,
+			     SDHCI_CLOCK_CONTROL);
+
+	reg = sdhci_readw(host, SDHCI_HOST_CONTROL2);
+	reg &= ~SDHCI_CTRL_UHS_MASK;
+	switch (mmc->selected_mode) {
+	case MMC_HS:
+	case MMC_HS_52:
+		reg |= SDHCI_CTRL_UHS_SDR25;
+		break;
+	default:
+		reg |= SDHCI_CTRL_UHS_SDR12;
+		break;
+	}
+	reg |= SDHCI_CTRL_VDD_180;
+	sdhci_writew(host, reg, SDHCI_HOST_CONTROL2);
+
+	ls2010_vendor_init(host);
+	return 0;
+}
+
+static int ls2010_sdhci_get_pipe(struct udevice *dev,
+				 struct snps_sdhci_plat *plat)
+{
+	u32 phandle = dev_read_u32_default(dev, "linkedsemi,pipe-sys", 0);
+	ofnode node;
+
+	if (!phandle)
+		return -EINVAL;
+	node = ofnode_get_by_phandle(phandle);
+	if (!ofnode_valid(node))
+		return -EINVAL;
+	plat->pipe_base = (void *)(uintptr_t)ofnode_get_addr(node);
+	return plat->pipe_base ? 0 : -EINVAL;
+}
+
+static const struct sdhci_ops ls2010_sdhci_ops = {
+	.set_clock = ls2010_sdhci_set_clock,
+	.set_ios_post = ls2010_sdhci_set_ios_post,
+};
 
 static int snps_sdhci_set_ios_post(struct sdhci_host *host)
 {
@@ -368,22 +672,36 @@ static int snps_sdhci_probe(struct udevice *dev)
 	struct snps_sdhci_plat *plat = dev_get_plat(dev);
 	struct mmc_config *cfg = &plat->cfg;
 	struct sdhci_host *host = dev_get_priv(dev);
-	struct clk clk;
 	int ret;
 
 	plat->delay_line = PHY_SDCLKDL_DC_DEFAULT;
+	plat->is_ls2010 = device_is_compatible(dev, "linkedsemi,dwcmshc-sdhci");
+	if (plat->is_ls2010) {
+		ret = ls2010_sdhci_get_pipe(dev, plat);
+		if (ret) {
+			printf("ls2010 sdhci: missing linkedsemi,pipe-sys\n");
+			return ret;
+		}
+		plat->flags |= FLAG_IO_FIXED_1V8;
+		ret = ls2010_init_framework(dev, plat);
+		if (ret) {
+			printf("ls2010 sdhci: framework init failed: %d\n", ret);
+			return ret;
+		}
+		host->max_clk = clk_get_rate(&plat->clks[2]);
+	} else {
+		struct clk clk;
 
-	ret = clk_get_by_name(dev, "core", &clk);
-	if (ret)
-		return ret;
+		ret = clk_get_by_name(dev, "core", &clk);
+		if (ret)
+			return ret;
+		ret = clk_prepare_enable(&clk);
+		if (ret)
+			return ret;
+		host->max_clk = clk_get_rate(&clk);
+	}
 
-	ret = clk_prepare_enable(&clk);
-	if (ret)
-		return ret;
-
-	host->max_clk = clk_get_rate(&clk);
-
-	host->ops = &snps_sdhci_ops;
+	host->ops = plat->is_ls2010 ? &ls2010_sdhci_ops : &snps_sdhci_ops;
 
 	host->mmc = &plat->mmc;
 	host->mmc->priv = host;
@@ -394,14 +712,20 @@ static int snps_sdhci_probe(struct udevice *dev)
 	if (ret)
 		return ret;
 
-	if ((dev_read_bool(dev, "mmc-ddr-1_8v")) ||
-	    (dev_read_bool(dev, "mmc-hs200-1_8v")) ||
-	    (dev_read_bool(dev, "mmc-hs400-1_8v")))
+	if (plat->is_ls2010) {
 		plat->flags |= FLAG_IO_FIXED_1V8;
-	else
+	} else if ((dev_read_bool(dev, "mmc-ddr-1_8v")) ||
+		   (dev_read_bool(dev, "mmc-hs200-1_8v")) ||
+		   (dev_read_bool(dev, "mmc-hs400-1_8v"))) {
+		plat->flags |= FLAG_IO_FIXED_1V8;
+	} else {
 		plat->flags &= ~FLAG_IO_FIXED_1V8;
+	}
 
-	return sdhci_probe(dev);
+	ret = sdhci_probe(dev);
+	if (!ret && plat->is_ls2010)
+		ls2010_vendor_init(host);
+	return ret;
 }
 
 static int snps_sdhci_of_to_plat(struct udevice *dev)
@@ -429,7 +753,8 @@ static int snps_sdhci_bind(struct udevice *dev)
 }
 
 static const struct udevice_id snps_sdhci_ids[] = {
-	{ .compatible = "thead,th1520-dwcmshc" }
+	{ .compatible = "thead,th1520-dwcmshc" },
+	{ .compatible = "linkedsemi,dwcmshc-sdhci" }
 };
 
 U_BOOT_DRIVER(snps_sdhci_drv) = {

@@ -4,77 +4,124 @@
 #include <linux/bitops.h>
 #include <reset-uclass.h>
 
+#define LS2010_PIPE_RESET_AXI_TOP	23
+#define LS2010_PIPE_RESET_AHB_TOP	24
+
 struct ls2010_reset_priv {
 	void __iomem *base;
+	void __iomem *base_top;
 	u32 rst_off;
 	u32 rst_mask;
+	u32 nr_resets;
 };
 
 struct ls2010_reset_domain {
 	u32 rst_off;
 	u32 rst_mask;
+	u32 nr_resets;
 };
 
 static const struct ls2010_reset_domain ls2010_cpu0_reset = {
 	.rst_off = 0x120,
 	.rst_mask = GENMASK(26, 0),
+	.nr_resets = 27,
 };
 
 static const struct ls2010_reset_domain ls2010_cpu1_reset = {
 	.rst_off = 0x84,
 	.rst_mask = GENMASK(9, 0),
+	.nr_resets = 10,
 };
 
 static const struct ls2010_reset_domain ls2010_ddr_reset = {
 	.rst_off = 0x3c,
 	.rst_mask = GENMASK(4, 0),
+	.nr_resets = 5,
 };
 
 static const struct ls2010_reset_domain ls2010_periph_reset = {
 	.rst_off = 0x180,
 	.rst_mask = GENMASK(5, 0),
+	.nr_resets = 6,
 };
 
 static const struct ls2010_reset_domain ls2010_pipe_reset = {
 	.rst_off = 0x110,
 	.rst_mask = GENMASK(22, 0),
+	.nr_resets = 25,
 };
+
+static int ls2010_reset_resolve(struct ls2010_reset_priv *priv, unsigned long id,
+				void __iomem **base, u32 *off, u32 *bit)
+{
+	if (id == LS2010_PIPE_RESET_AXI_TOP) {
+		if (!priv->base_top)
+			return -EINVAL;
+		*base = priv->base_top;
+		*off = 0xac;
+		*bit = BIT(5);
+		return 0;
+	}
+	if (id == LS2010_PIPE_RESET_AHB_TOP) {
+		if (!priv->base_top)
+			return -EINVAL;
+		*base = priv->base_top;
+		*off = 0xbc;
+		*bit = BIT(1);
+		return 0;
+	}
+	if (id >= priv->nr_resets || !(priv->rst_mask & BIT(id)))
+		return -EINVAL;
+	*base = priv->base;
+	*off = priv->rst_off;
+	*bit = BIT(id);
+	return 0;
+}
 
 static int ls2010_reset_assert(struct reset_ctl *reset_ctl)
 {
 	struct ls2010_reset_priv *priv = dev_get_priv(reset_ctl->dev);
-	u32 val;
+	void __iomem *base;
+	u32 off, bit, val;
+	int ret;
 
-	if (!(priv->rst_mask & BIT(reset_ctl->id)))
-		return -EINVAL;
-	val = readl(priv->base + priv->rst_off);
-	val &= ~BIT(reset_ctl->id);
-	writel(val, priv->base + priv->rst_off);
+	ret = ls2010_reset_resolve(priv, reset_ctl->id, &base, &off, &bit);
+	if (ret)
+		return ret;
+	val = readl(base + off);
+	val &= ~bit;
+	writel(val, base + off);
 	return 0;
 }
 
 static int ls2010_reset_deassert(struct reset_ctl *reset_ctl)
 {
 	struct ls2010_reset_priv *priv = dev_get_priv(reset_ctl->dev);
-	u32 val;
+	void __iomem *base;
+	u32 off, bit, val;
+	int ret;
 
-	if (!(priv->rst_mask & BIT(reset_ctl->id)))
-		return -EINVAL;
-	val = readl(priv->base + priv->rst_off);
-	val |= BIT(reset_ctl->id);
-	writel(val, priv->base + priv->rst_off);
+	ret = ls2010_reset_resolve(priv, reset_ctl->id, &base, &off, &bit);
+	if (ret)
+		return ret;
+	val = readl(base + off);
+	val |= bit;
+	writel(val, base + off);
 	return 0;
 }
 
 static int ls2010_reset_status(struct reset_ctl *reset_ctl)
 {
 	struct ls2010_reset_priv *priv = dev_get_priv(reset_ctl->dev);
-	u32 val;
+	void __iomem *base;
+	u32 off, bit, val;
+	int ret;
 
-	if (!(priv->rst_mask & BIT(reset_ctl->id)))
-		return -EINVAL;
-	val = readl(priv->base + priv->rst_off);
-	return !(val & BIT(reset_ctl->id));
+	ret = ls2010_reset_resolve(priv, reset_ctl->id, &base, &off, &bit);
+	if (ret)
+		return ret;
+	val = readl(base + off);
+	return !(val & bit);
 }
 
 static const struct reset_ops ls2010_reset_ops = {
@@ -94,8 +141,10 @@ static int ls2010_reset_probe(struct udevice *dev)
 	priv->base = dev_remap_addr_index(dev, 0);
 	if (!priv->base)
 		return -ENOMEM;
+	priv->base_top = dev_remap_addr_index(dev, 1);
 	priv->rst_off = domain->rst_off;
 	priv->rst_mask = domain->rst_mask;
+	priv->nr_resets = domain->nr_resets;
 	return 0;
 }
 

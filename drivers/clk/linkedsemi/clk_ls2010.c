@@ -984,7 +984,7 @@ static void ls2010_register_pll_outputs(void)
 
 	clk_register_fixed_rate(NULL, "clk_xtal_25m", 25000000);
 
-	clk_register_fixed_rate(NULL, "pad_emmc_sd_clk_i", 0);
+	clk_register_fixed_rate(NULL, "pad_emmc_sd_clk_i", 25000000);
 	clk_register_fixed_rate(NULL, "pad_eth0_rmii_rclki_i", 125 * LS2010_HZ_PER_MHZ);
 	clk_register_fixed_rate(NULL, "pad_eth1_rmii_rclki_i", 125 * LS2010_HZ_PER_MHZ);
 	clk_register_fixed_rate(NULL, "sgeth0_pipe_clk", 125 * LS2010_HZ_PER_MHZ);

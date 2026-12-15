@@ -22,6 +22,9 @@
 #define LS_ANA_GPYZEEFF_IE_MASK	0x0fff0000
 #define LS_ANA_GPYZEEFF_PU_MASK	0x0ffe0000
 #define LS_ANA_GPYZEEFF_PD_MASK	0x00010000
+#define LS_ANA_GPYZEEFF_DS_MASK	0x0fff0000
+#define LS_ANA_GPYZEEFF_SCHMITT	0x298
+#define LS_ANA_GPYZEEFF_SLEW		0x2bc
 
 #define LS_CPU1_CLK_EN			0x4C
 #define LS_CPU1_SSI_CLK_CG0		0x54
@@ -2326,6 +2329,7 @@ static int ls2010_apply_pin_mux(struct ls2010_pinctrl_priv *priv,
 static void ls2010_emmc_bias_apply(struct ls2010_pinctrl_priv *priv)
 {
 	u32 reg;
+	int b;
 
 	reg = readl(priv->base + LS_ANA_GPYZEEFF_IE);
 	reg |= LS_ANA_GPYZEEFF_IE_MASK;
@@ -2338,6 +2342,20 @@ static void ls2010_emmc_bias_apply(struct ls2010_pinctrl_priv *priv)
 	reg = readl(priv->base + LS_ANA_GPYZEEFF_PD);
 	reg |= LS_ANA_GPYZEEFF_PD_MASK;
 	writel(reg, priv->base + LS_ANA_GPYZEEFF_PD);
+
+	for (b = 0; b < 3; b++) {
+		reg = readl(priv->base + LS_DS_REG(b, 6));
+		reg |= LS_ANA_GPYZEEFF_DS_MASK;
+		writel(reg, priv->base + LS_DS_REG(b, 6));
+	}
+
+	reg = readl(priv->base + LS_ANA_GPYZEEFF_SLEW);
+	reg |= LS_ANA_GPYZEEFF_DS_MASK;
+	writel(reg, priv->base + LS_ANA_GPYZEEFF_SLEW);
+
+	reg = readl(priv->base + LS_ANA_GPYZEEFF_SCHMITT);
+	reg &= ~LS_ANA_GPYZEEFF_DS_MASK;
+	writel(reg, priv->base + LS_ANA_GPYZEEFF_SCHMITT);
 }
 
 static void ls2010_fwspi_exec(struct ls2010_pinctrl_priv *priv)

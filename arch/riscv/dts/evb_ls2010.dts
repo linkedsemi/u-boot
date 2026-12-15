@@ -2,6 +2,7 @@
 
 #include <dt-bindings/clock/linkedsemi,ls2010-cpu1.h>
 #include <dt-bindings/clock/linkedsemi,ls2010-periph.h>
+#include <dt-bindings/clock/linkedsemi,ls2010-pipe.h>
 #include <dt-bindings/gpio/gpio.h>
 
 / {
@@ -247,6 +248,16 @@
 				groups = "mdc2", "mdio2";
 				function = "mdio2";
 			};
+
+			emmc_default: emmc-default {
+				groups = "emmc_clk", "emmc_cmd",
+					 "emmc_dat0", "emmc_dat1",
+					 "emmc_dat2", "emmc_dat3",
+					 "emmc_dat4", "emmc_dat5",
+					 "emmc_dat6", "emmc_dat7",
+					 "emmc_cdn", "emmc_rst_n";
+				function = "emmc";
+			};
 		};
 
 		gpio0: gpio@a0003000 {
@@ -333,17 +344,31 @@
 		};
 
 		sdhci: mmc@92000000 {
-			compatible = "snps,dwcmshc-sdhci";
+			compatible = "linkedsemi,dwcmshc-sdhci";
 			reg = <0x0 0x92000000 0x0 0x4000>;
 			interrupts = <60 4>;
-			clocks = <&fixed_clk_core>;
-			clock-names = "core";
+			clocks = <&clk_pipe LS2010_CLK_PIPE_EMMC_AXI>,
+				 <&clk_pipe LS2010_CLK_PIPE_EMMC_AHB>,
+				 <&clk_pipe LS2010_CLK_PIPE_EMMC_CORE>,
+				 <&clk_pipe LS2010_CLK_PIPE_EMMC_TM>,
+				 <&clk_pipe LS2010_CLK_PIPE_EMMC_CCLK_TX>,
+				 <&clk_pipe LS2010_CLK_PIPE_EMMC_CCLK_RX>;
+			clock-names = "axi", "ahb", "core", "tm", "tx", "rx";
+			resets = <&rst_pipe 23>, <&rst_pipe 24>,
+				 <&rst_pipe 10>, <&rst_pipe 11>,
+				 <&rst_pipe 12>, <&rst_pipe 13>;
+			reset-names = "axi", "ahb", "core", "tx", "tm", "rx";
+			pinctrl-names = "default";
+			pinctrl-0 = <&emmc_default>;
+			max-frequency = <52000000>;
+			sdhci-caps-mask = <0x00000002 0x18500000>;
+			linkedsemi,pipe-sys = <&pipe_syscon>;
 			/* eMMC, 8-bit data lines */
 			bus-width = <8>;
 			non-removable;
 			no-sd;
 			no-sdio;
-			// cap-mmc-highspeed;
+			cap-mmc-highspeed;
 			status = "okay";
 		};
 		fwspi: spi@61000000 {
