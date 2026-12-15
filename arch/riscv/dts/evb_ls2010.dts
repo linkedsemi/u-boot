@@ -2,11 +2,13 @@
 
 #include <dt-bindings/clock/linkedsemi,ls2010-cpu1.h>
 #include <dt-bindings/clock/linkedsemi,ls2010-periph.h>
+#include <dt-bindings/gpio/gpio.h>
 
 / {
 	compatible = "linkedsemi,bmc";
 	#address-cells = <2>;
 	#size-cells = <2>;
+	phy-reset-gpios = <&gpio0 250 GPIO_ACTIVE_HIGH>;
 	fixed_clk_core: fixed-clock-core {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;

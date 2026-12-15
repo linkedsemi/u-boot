@@ -341,6 +341,7 @@ static int ls_gpio_direction_output(struct udevice *dev, unsigned int offset,
 	unsigned int grp, bit;
 
 	ls_pin_to_group(offset, &grp, &bit);
+	ls_rmw(priv, ls_grp_reg(LS_GPIO_ODE, grp), BIT(bit), 0);
 	if (value)
 		ls_rmw(priv, ls_grp_reg(LS_GPIO_O, grp), 0, BIT(bit));
 	else
@@ -402,6 +403,12 @@ static int ls_gpio_set_flags(struct udevice *dev, unsigned int offset,
 	if (flags & GPIOD_IS_OUT) {
 		int value = !!(flags & GPIOD_IS_OUT_ACTIVE);
 
+		if (flags & GPIOD_OPEN_DRAIN)
+			ls_rmw(priv, ls_grp_reg(LS_GPIO_ODE, grp),
+			       0, BIT(bit));
+		else
+			ls_rmw(priv, ls_grp_reg(LS_GPIO_ODE, grp),
+			       BIT(bit), 0);
 		if (value)
 			ls_rmw(priv, ls_grp_reg(LS_GPIO_O, grp),
 			       0, BIT(bit));

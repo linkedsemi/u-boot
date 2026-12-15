@@ -50,13 +50,6 @@
 
 #define LS2010_SERDES_ANA_PIPE_BASE		0xa0000000UL
 #define LS2010_SERDES_PCIE2_PHY_BASE		0xa0006000UL
-#define LS2010_SYSC_AWO_BASE			0xa0003000UL
-#define LS2010_SYS_AWO_GPJTAGMS_O		0xe8
-#define LS2010_SYS_AWO_GPJTAGMS_OE		0x10c
-#define LS2010_SYS_AWO_GPJTAGMS_ODE		0x19c
-#define LS2010_SYS_AWO_GPEYZ_AE			0x514
-#define LS2010_SYS_AWO_PHY_ENABLE		BIT(9)
-#define LS2010_SYS_AWO_PHY_ENABLE_AE		BIT(20)
 
 #define LS2010_SERDES_CTL0			0x58
 #define LS2010_SERDES_CTL1			0x5c
@@ -112,7 +105,6 @@ struct ls2010_eth_priv {
 	struct regmap *cpu1_sys;
 	void __iomem *ana_pipe;
 	void __iomem *pcie2_phy;
-	void __iomem *sysc_awo;
 	struct clk clk_tx;
 	struct clk clk_rx;
 	struct clk clk_tx125;
@@ -349,31 +341,6 @@ static int ls2010_rgmii_set_speed(struct ls2010_eth_priv *p, int speed)
 	return ls2010_regmap_write(p->periph_sys,
 				   LS2010_PERIPH_SYS_SOFT_RST_N,
 				   LS2010_RGMII_SOFT_RST_RELEASE);
-}
-
-static int ls2010_sgmii_phy_release(struct ls2010_eth_priv *p)
-{
-	u32 val;
-
-	val = readl(p->sysc_awo + LS2010_SYS_AWO_GPEYZ_AE);
-	writel(val & ~LS2010_SYS_AWO_PHY_ENABLE_AE,
-	       p->sysc_awo + LS2010_SYS_AWO_GPEYZ_AE);
-
-	val = readl(p->sysc_awo + LS2010_SYS_AWO_GPJTAGMS_ODE);
-	writel(val & ~LS2010_SYS_AWO_PHY_ENABLE,
-	       p->sysc_awo + LS2010_SYS_AWO_GPJTAGMS_ODE);
-
-	val = readl(p->sysc_awo + LS2010_SYS_AWO_GPJTAGMS_O);
-	writel(val | LS2010_SYS_AWO_PHY_ENABLE,
-	       p->sysc_awo + LS2010_SYS_AWO_GPJTAGMS_O);
-
-	val = readl(p->sysc_awo + LS2010_SYS_AWO_GPJTAGMS_OE);
-	writel(val | LS2010_SYS_AWO_PHY_ENABLE,
-	       p->sysc_awo + LS2010_SYS_AWO_GPJTAGMS_OE);
-
-	mdelay(100);
-
-	return 0;
 }
 
 static int ls2010_sgmii_serdes_init(struct ls2010_eth_priv *p)
@@ -629,9 +596,7 @@ static int eqos_probe_resources_ls2010(struct udevice *dev)
 					  0x1000, MAP_NOCACHE);
 		p->pcie2_phy = map_physmem(LS2010_SERDES_PCIE2_PHY_BASE,
 					   0x1000, MAP_NOCACHE);
-		p->sysc_awo = map_physmem(LS2010_SYSC_AWO_BASE,
-					  0x1000, MAP_NOCACHE);
-		if (!p->ana_pipe || !p->pcie2_phy || !p->sysc_awo) {
+		if (!p->ana_pipe || !p->pcie2_phy) {
 			pr_err("ls2010: sgeth soc windows map failed\n");
 			return -ENOMEM;
 		}
@@ -739,10 +704,6 @@ static int eqos_start_clks_ls2010(struct udevice *dev)
 	}
 
 	if (p->is_sgmii) {
-		ret = ls2010_sgmii_phy_release(p);
-		if (ret)
-			return ret;
-
 		ret = ls2010_sgmii_serdes_init(p);
 		if (ret) {
 			pr_err("ls2010: serdes init failed: %d\n", ret);
