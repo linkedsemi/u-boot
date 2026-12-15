@@ -25,6 +25,11 @@
 #define LS_GPIO_ODE		0x17c
 #define LS_GPIO_PU_BASE		0x1a0
 #define LS_GPIO_PD_BASE		0x1cc
+#define LS_GPIO_AIO_AE		0x514
+#define LS_GPIO_AIO_GRP		8
+#define LS_GPIO_AIO_BIT0	5
+#define LS_GPIO_AIO_NR		8
+#define LS_GPIO_AIO_AE_BIT0	16
 
 
 #define LS_INTR_SEL		0x2d0
@@ -268,6 +273,21 @@ static u32 ls_grp_reg(u32 base, unsigned int grp)
 }
 
 
+static void ls_gpio_aio_digital_enable(struct ls_gpio_priv *priv,
+				       unsigned int grp, unsigned int bit)
+{
+	unsigned int aio;
+
+	if (grp != LS_GPIO_AIO_GRP)
+		return;
+	if (bit < LS_GPIO_AIO_BIT0 ||
+	    bit >= LS_GPIO_AIO_BIT0 + LS_GPIO_AIO_NR)
+		return;
+	aio = bit - LS_GPIO_AIO_BIT0;
+	ls_rmw(priv, LS_GPIO_AIO_AE, BIT(LS_GPIO_AIO_AE_BIT0 + aio), 0);
+}
+
+
 
 
 static u32 ls_pu_reg(unsigned int offset)
@@ -346,6 +366,7 @@ static int ls_gpio_direction_output(struct udevice *dev, unsigned int offset,
 		ls_rmw(priv, ls_grp_reg(LS_GPIO_O, grp), 0, BIT(bit));
 	else
 		ls_rmw(priv, ls_grp_reg(LS_GPIO_O, grp), BIT(bit), 0);
+	ls_gpio_aio_digital_enable(priv, grp, bit);
 	ls_rmw(priv, ls_grp_reg(LS_GPIO_OE, grp), 0, BIT(bit));
 	ls_rmw(priv, ls_grp_reg(LS_GPIO_IE, grp), BIT(bit), 0);
 
@@ -415,6 +436,7 @@ static int ls_gpio_set_flags(struct udevice *dev, unsigned int offset,
 		else
 			ls_rmw(priv, ls_grp_reg(LS_GPIO_O, grp),
 			       BIT(bit), 0);
+		ls_gpio_aio_digital_enable(priv, grp, bit);
 		ls_rmw(priv, ls_grp_reg(LS_GPIO_OE, grp), 0, BIT(bit));
 		ls_rmw(priv, ls_grp_reg(LS_GPIO_IE, grp), BIT(bit), 0);
 	} else if (flags & GPIOD_IS_IN) {
