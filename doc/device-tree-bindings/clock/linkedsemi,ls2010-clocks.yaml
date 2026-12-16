@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/clock/linkedsemi,ls2010-clocks.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Linkedsemi LS2010 Clock Controllers
+
+maintainers:
+  - liuhangtao <htliu@linkedsemi.com>
+
+description: |
+  Clock provider nodes for the LS2010 CPU0, CPU1, DDR, peripheral and
+  pipe clock domains.
+
+properties:
+  compatible:
+    enum:
+      - linkedsemi,ls2010-cpu0-clk
+      - linkedsemi,ls2010-cpu1-clk
+      - linkedsemi,ls2010-ddr-clk
+      - linkedsemi,ls2010-periph-clk
+      - linkedsemi,ls2010-pipe-clk
+
+  reg:
+    minItems: 1
+    maxItems: 2
+
+  reg-names:
+    minItems: 1
+    maxItems: 2
+
+  "#clock-cells":
+    const: 1
+
+required:
+  - compatible
+  - reg
+  - reg-names
+  - "#clock-cells"
+
+additionalProperties: false

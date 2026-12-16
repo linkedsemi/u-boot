@@ -808,7 +808,10 @@ config I2C_LINKEDSEMI
 	bool "Linkedsemi LS2010 I2C driver"
 	depends on DM_I2C
 	help
-	  Support for the Linkedsemi LS2010 I2C controller.
+	  Support for the Linkedsemi LS2010 controller. Transfers poll the
+	  controller status and error flags with a 1 microsecond delay between
+	  polls and a 200 ms timeout. Aborted transfers issue STOP and poll for
+	  STOPF and bus idle with the same timeout.
 
 source "drivers/i2c/muxes/Kconfig"
 

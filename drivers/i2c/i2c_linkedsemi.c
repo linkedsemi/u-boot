@@ -37,6 +37,7 @@
 #define LS2010_I2C_SR_RXNE		BIT(2)
 #define LS2010_I2C_SR_NACKF		BIT(4)
 #define LS2010_I2C_SR_STOPF		BIT(5)
+#define LS2010_I2C_SR_BUSY		BIT(15)
 #define LS2010_I2C_SR_TC		BIT(6)
 #define LS2010_I2C_SR_BERR		BIT(8)
 #define LS2010_I2C_SR_ARLO		BIT(9)
@@ -65,8 +66,11 @@
 struct ls2010_i2c_priv {
 	void __iomem *base;
 	struct clk clk;
+	struct reset_ctl rst;
 	u32 clk_freq;
 	u32 timingr;
+	bool clk_enabled;
+	bool has_rst;
 };
 
 static int ls2010_i2c_calc_timing(u32 clk_freq, u32 bus_freq, u32 *timingr)
@@ -165,12 +169,10 @@ static void ls2010_i2c_hw_init(struct ls2010_i2c_priv *priv)
 	writel(priv->timingr, base + LS2010_I2C_TIMINGR);
 	writel(0xffffffff, base + LS2010_I2C_CFR);
 	writel(0xffffffff, base + LS2010_I2C_ICR);
-	writel(LS2010_I2C_SR_TXE, base + LS2010_I2C_SR);
-
 	for (i = 0; i < LS2010_I2C_FIFO_DEPTH; i++) {
 		if (!(readl(base + LS2010_I2C_SR) & LS2010_I2C_SR_RXNE))
 			break;
-		(void)readl(base + LS2010_I2C_RXDR);
+		(void)readb(base + LS2010_I2C_RXDR);
 	}
 
 	writel(LS2010_I2C_CR1_ENABLE, base + LS2010_I2C_CR1);
@@ -183,12 +185,14 @@ static int ls2010_i2c_wait(struct ls2010_i2c_priv *priv, u32 mask, u32 *status)
 
 	do {
 		sr = readl(priv->base + LS2010_I2C_SR);
-		if (sr & mask) {
+		if (sr & (mask | LS2010_I2C_SR_ERR_MASK)) {
 			*status = sr;
 			return 0;
 		}
+		udelay(1);
 	} while (get_timer(start) <= LS2010_I2C_TIMEOUT_MS);
 
+	*status = sr;
 	return -ETIMEDOUT;
 }
 
@@ -203,14 +207,25 @@ static int ls2010_i2c_status_err(u32 sr)
 	return -EIO;
 }
 
-static void ls2010_i2c_abort(struct ls2010_i2c_priv *priv)
+static int ls2010_i2c_abort(struct ls2010_i2c_priv *priv)
 {
 	void __iomem *base = priv->base;
+	ulong start;
+	u32 sr;
 
 	writel(0xffffffff, base + LS2010_I2C_CFR);
 	writel(0xffffffff, base + LS2010_I2C_ICR);
 	writel(readl(base + LS2010_I2C_CR2) | LS2010_I2C_CR2_STOP,
 	       base + LS2010_I2C_CR2);
+	start = get_timer(0);
+	do {
+		sr = readl(base + LS2010_I2C_SR);
+		if ((sr & LS2010_I2C_SR_STOPF) && !(sr & LS2010_I2C_SR_BUSY))
+			return 0;
+		udelay(1);
+	} while (get_timer(start) <= LS2010_I2C_TIMEOUT_MS);
+
+	return -ETIMEDOUT;
 }
 
 static int ls2010_i2c_xfer(struct udevice *bus, struct i2c_msg *msg, int nmsgs)
@@ -220,6 +235,7 @@ static int ls2010_i2c_xfer(struct udevice *bus, struct i2c_msg *msg, int nmsgs)
 	int i;
 	int j;
 	int ret;
+	int abort_ret;
 	u32 sr;
 
 	if (!msg || nmsgs < 1)
@@ -255,9 +271,7 @@ static int ls2010_i2c_xfer(struct udevice *bus, struct i2c_msg *msg, int nmsgs)
 		if (!m->len) {
 			cr2 |= LS2010_I2C_CR2_STOP;
 			writel(cr2, base + LS2010_I2C_CR2);
-			ret = ls2010_i2c_wait(priv,
-					      LS2010_I2C_SR_STOPF |
-					      LS2010_I2C_SR_ERR_MASK, &sr);
+			ret = ls2010_i2c_wait(priv, LS2010_I2C_SR_STOPF, &sr);
 			if (ret)
 				goto err;
 			ret = ls2010_i2c_status_err(sr);
@@ -270,34 +284,29 @@ static int ls2010_i2c_xfer(struct udevice *bus, struct i2c_msg *msg, int nmsgs)
 
 		if (read) {
 			for (j = 0; j < m->len; j++) {
-				ret = ls2010_i2c_wait(priv,
-						      LS2010_I2C_SR_RXNE |
-						      LS2010_I2C_SR_ERR_MASK,
+				ret = ls2010_i2c_wait(priv, LS2010_I2C_SR_RXNE,
 						      &sr);
 				if (ret)
 					goto err;
 				ret = ls2010_i2c_status_err(sr);
 				if (ret)
 					goto err;
-				m->buf[j] = readl(base + LS2010_I2C_RXDR) & 0xff;
+				m->buf[j] = readb(base + LS2010_I2C_RXDR);
 			}
 		} else {
 			for (j = 0; j < m->len; j++) {
-				ret = ls2010_i2c_wait(priv,
-						      LS2010_I2C_SR_TXE |
-						      LS2010_I2C_SR_ERR_MASK,
+				ret = ls2010_i2c_wait(priv, LS2010_I2C_SR_TXE,
 						      &sr);
 				if (ret)
 					goto err;
 				ret = ls2010_i2c_status_err(sr);
 				if (ret)
 					goto err;
-				writel(m->buf[j], base + LS2010_I2C_TXDR);
+				writeb(m->buf[j], base + LS2010_I2C_TXDR);
 			}
 		}
 
-		ret = ls2010_i2c_wait(priv, LS2010_I2C_SR_TC |
-				      LS2010_I2C_SR_ERR_MASK, &sr);
+		ret = ls2010_i2c_wait(priv, LS2010_I2C_SR_TC, &sr);
 		if (ret)
 			goto err;
 		ret = ls2010_i2c_status_err(sr);
@@ -308,9 +317,7 @@ static int ls2010_i2c_xfer(struct udevice *bus, struct i2c_msg *msg, int nmsgs)
 		if (last) {
 			writel(readl(base + LS2010_I2C_CR2) |
 			       LS2010_I2C_CR2_STOP, base + LS2010_I2C_CR2);
-			ret = ls2010_i2c_wait(priv,
-					      LS2010_I2C_SR_STOPF |
-					      LS2010_I2C_SR_ERR_MASK, &sr);
+			ret = ls2010_i2c_wait(priv, LS2010_I2C_SR_STOPF, &sr);
 			if (ret)
 				goto err;
 			ret = ls2010_i2c_status_err(sr);
@@ -325,7 +332,9 @@ static int ls2010_i2c_xfer(struct udevice *bus, struct i2c_msg *msg, int nmsgs)
 	return 0;
 
 err:
-	ls2010_i2c_abort(priv);
+	abort_ret = ls2010_i2c_abort(priv);
+	if (abort_ret)
+		pr_err("ls2010: i2c abort failed: %d\n", abort_ret);
 	return ret;
 }
 
@@ -348,10 +357,11 @@ static int ls2010_i2c_set_bus_speed(struct udevice *bus, unsigned int speed)
 static int ls2010_i2c_probe(struct udevice *dev)
 {
 	struct ls2010_i2c_priv *priv = dev_get_priv(dev);
-	struct reset_ctl rst;
+	unsigned long long rate;
 	u32 speed;
 	u32 timingr;
 	int ret;
+	int cleanup_ret;
 
 	priv->base = dev_read_addr_ptr(dev);
 	if (!priv->base)
@@ -367,34 +377,95 @@ static int ls2010_i2c_probe(struct udevice *dev)
 	ret = clk_enable(&priv->clk);
 	if (ret)
 		return ret;
-	priv->clk_freq = (u32)clk_get_rate(&priv->clk);
-	if (!priv->clk_freq)
-		return -EINVAL;
+	priv->clk_enabled = true;
 
-	ret = reset_get_by_name(dev, "i2c", &rst);
+	rate = (unsigned long long)clk_get_rate(&priv->clk);
+	if (!rate || rate > 0xffffffffULL) {
+		ret = -EINVAL;
+		goto err_clk;
+	}
+	priv->clk_freq = (u32)rate;
+
+	ret = reset_get_by_name(dev, "i2c", &priv->rst);
 	if (ret)
-		return ret;
-	ret = reset_assert(&rst);
+		goto err_clk;
+	priv->has_rst = true;
+
+	ret = reset_assert(&priv->rst);
 	if (ret)
-		return ret;
+		goto err_reset;
 	udelay(10);
-	ret = reset_deassert(&rst);
+	ret = reset_deassert(&priv->rst);
 	if (ret)
-		return ret;
+		goto err_reset;
 	udelay(10);
-	reset_free(&rst);
 
 	speed = dev_read_u32_default(dev, "clock-frequency",
 				     LS2010_I2C_DEFAULT_SPEED);
-
 	ret = ls2010_i2c_calc_timing(priv->clk_freq, speed, &timingr);
 	if (ret)
-		return ret;
+		goto err_reset;
 	priv->timingr = timingr;
 
 	ls2010_i2c_hw_init(priv);
 
 	return 0;
+
+err_reset:
+	if (priv->has_rst) {
+		cleanup_ret = reset_assert(&priv->rst);
+		if (cleanup_ret)
+			pr_err("ls2010: i2c reset assert cleanup failed: %d\n",
+			       cleanup_ret);
+		cleanup_ret = reset_free(&priv->rst);
+		if (cleanup_ret)
+			pr_err("ls2010: i2c reset free cleanup failed: %d\n",
+			       cleanup_ret);
+		priv->has_rst = false;
+	}
+err_clk:
+	if (priv->clk_enabled) {
+		cleanup_ret = clk_disable(&priv->clk);
+		if (cleanup_ret)
+			pr_err("ls2010: i2c clock disable cleanup failed: %d\n",
+			       cleanup_ret);
+		priv->clk_enabled = false;
+	}
+	return ret;
+}
+
+static int ls2010_i2c_remove(struct udevice *dev)
+{
+	struct ls2010_i2c_priv *priv = dev_get_priv(dev);
+	int ret;
+	int err = 0;
+
+	if (priv->has_rst) {
+		ret = reset_assert(&priv->rst);
+		if (ret) {
+			pr_err("ls2010: i2c reset assert failed: %d\n", ret);
+			err = ret;
+		}
+		ret = reset_free(&priv->rst);
+		if (ret) {
+			pr_err("ls2010: i2c reset free failed: %d\n", ret);
+			if (!err)
+				err = ret;
+		}
+		priv->has_rst = false;
+	}
+
+	if (priv->clk_enabled) {
+		ret = clk_disable(&priv->clk);
+		if (ret) {
+			pr_err("ls2010: i2c clock disable failed: %d\n", ret);
+			if (!err)
+				err = ret;
+		}
+		priv->clk_enabled = false;
+	}
+
+	return err;
 }
 
 static const struct dm_i2c_ops ls2010_i2c_ops = {
@@ -412,6 +483,7 @@ U_BOOT_DRIVER(i2c_linkedsemi) = {
 	.id = UCLASS_I2C,
 	.of_match = ls2010_i2c_ids,
 	.probe = ls2010_i2c_probe,
+	.remove = ls2010_i2c_remove,
 	.priv_auto = sizeof(struct ls2010_i2c_priv),
 	.ops = &ls2010_i2c_ops,
 };

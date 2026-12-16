@@ -19,10 +19,10 @@
 	};
 	chosen {
 		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl debug";
-		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl loglevel=8 ignore_loglevel dyndbg=\"file drivers/usb/host/xhci* +p; file drivers/usb/core/hub.c +p; file drivers/net/ethernet/stmicro/stmmac* +p;\"";
-		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl loglevel=8 ignore_loglevel dyndbg=\"file drivers/mmc/host/sdhci* +p; file drivers/mmc/core/core.c +p; file drivers/dma/* +p; file kernel/dma/* +p; file drivers/spi/spi-dw* +p;\"";
-		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl loglevel=8 ignore_loglevel sdhci.debug_quirks=0x02000060 dyndbg=\"file drivers/net/ethernet/stmicro/stmmac* +p;\"";
-		bootargs = "earlycon console=ttyS0,115200 norandmaps no4lvl loglevel=8 ignore_loglevel ";
+		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl ignore_loglevel dyndbg=\"file drivers/usb/host/xhci* +p; file drivers/usb/core/hub.c +p; file drivers/net/ethernet/stmicro/stmmac* +p;\"";
+		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl ignore_loglevel dyndbg=\"file drivers/mmc/host/sdhci* +p; file drivers/mmc/core/core.c +p; file drivers/dma/* +p; file kernel/dma/* +p; file drivers/spi/spi-dw* +p;\"";
+		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl ignore_loglevel sdhci.debug_quirks=0x02000060 dyndbg=\"file drivers/net/ethernet/stmicro/stmmac* +p;\"";
+		bootargs = "earlycon console=ttyS0,115200 norandmaps no4lvl ignore_loglevel ";
 		stdout-path = &uart12;
 		// linux,initrd-start = <0x1 0x80000000>;
 		// linux,initrd-end = <0x1 0x83700e00>; //xuantie-rootfs
@@ -249,7 +249,10 @@
 		};
 		pinctrl: pinctrl@a0003000 {
 			compatible = "linkedsemi,ls2010-pinctrl";
-			reg = <0x0 0xa0003000 0x0 0xc00>;
+			reg = <0x0 0x60500000 0x0 0x1000>,
+			      <0x0 0x01300000 0x0 0x1000>;
+			reg-names = "cpu1-sys", "cpu0-sys";
+			linkedsemi,ana-sys = <&ana_pinctrl_syscon>;
 
 			rgmii0_default: rgmii0-default {
 				groups = "rgmii0_rxck", "rgmii0_rxctl",
@@ -383,8 +386,9 @@
 				 <&clk_periph LS2010_CLK_PERIPH_ETH0_RX>,
 				 <&clk_periph LS2010_CLK_PERIPH_ETH0_RMII_REF>;
 			clock-names = "stmmaceth", "pclk", "tx", "rx", "rmii";
-			resets = <&rst_periph 0>, <&rst_periph 2>,
-				 <&rst_periph 4>;
+			resets = <&rst_periph LS2010_PERIPH_RESET_ETH0_TX>,
+				 <&rst_periph LS2010_PERIPH_RESET_ETH0_RX>,
+				 <&rst_periph LS2010_PERIPH_RESET_ETH0_RMII>;
 			reset-names = "tx", "rx", "rmii";
 			linkedsemi,periph-sys = <&periph_syscon>;
 			linkedsemi,cpu1-sys = <&cpu1_syscon>;
@@ -421,11 +425,15 @@
 				 <&clk_cpu1 LS2010_CLK_CPU1_SGETH0_125_RX>;
 			clock-names = "stmmaceth", "pclk", "tx", "rx",
 				      "tx125", "rx125";
-			resets = <&rst_cpu1 0>, <&rst_cpu1 1>,
-				 <&rst_cpu1 2>, <&rst_cpu1 3>;
+			resets = <&rst_cpu1 LS2010_CPU1_RESET_SGETH0_TX>,
+				 <&rst_cpu1 LS2010_CPU1_RESET_SGETH0_RX>,
+				 <&rst_cpu1 LS2010_CPU1_RESET_SGETH0_TX125>,
+				 <&rst_cpu1 LS2010_CPU1_RESET_SGETH0_RX125>;
 			reset-names = "tx", "rx", "tx125", "rx125";
 			linkedsemi,cpu1-sys = <&cpu1_syscon>;
 			linkedsemi,cpu0-sys = <&cpu0_syscon>;
+			linkedsemi,ana-sys = <&ana_syscon>;
+			linkedsemi,pcie2-phy-sys = <&pcie2_phy_syscon>;
 			status = "okay";
 
 			mdio {
@@ -452,9 +460,12 @@
 				 <&clk_pipe LS2010_CLK_PIPE_EMMC_CCLK_TX>,
 				 <&clk_pipe LS2010_CLK_PIPE_EMMC_CCLK_RX>;
 			clock-names = "axi", "ahb", "core", "tm", "tx", "rx";
-			resets = <&rst_pipe 23>, <&rst_pipe 24>,
-				 <&rst_pipe 10>, <&rst_pipe 11>,
-				 <&rst_pipe 12>, <&rst_pipe 13>;
+			resets = <&rst_pipe LS2010_PIPE_RESET_EMMC_AXI_TOP>,
+				 <&rst_pipe LS2010_PIPE_RESET_EMMC_AHB_TOP>,
+				 <&rst_pipe LS2010_PIPE_RESET_EMMC_CORE>,
+				 <&rst_pipe LS2010_PIPE_RESET_EMMC_TX>,
+				 <&rst_pipe LS2010_PIPE_RESET_EMMC_TM>,
+				 <&rst_pipe LS2010_PIPE_RESET_EMMC_RX>;
 			reset-names = "axi", "ahb", "core", "tx", "tm", "rx";
 			pinctrl-names = "default";
 			pinctrl-0 = <&emmc_default>;
@@ -922,33 +933,50 @@
 			compatible = "syscon";
 			reg = <0x0 0x90928000 0x0 0x1000>;
 		};
+		ana_syscon: syscon@a0000000 {
+			compatible = "syscon";
+			reg = <0x0 0xa0000000 0x0 0x1000>;
+		};
+		ana_pinctrl_syscon: syscon@a0003000 {
+			compatible = "syscon";
+			reg = <0x0 0xa0003000 0x0 0xc00>;
+		};
+		pcie2_phy_syscon: syscon@a0006000 {
+			compatible = "syscon";
+			reg = <0x0 0xa0006000 0x0 0x1000>;
+		};
 		clk_cpu0: clock-controller@1300000 {
 			compatible = "linkedsemi,ls2010-cpu0-clk";
 			reg = <0x0 0x1300000 0x0 0x1000>;
+			reg-names = "base";
 			#clock-cells = <1>;
 		};
 		clk_cpu1: clock-controller@60500000 {
 			compatible = "linkedsemi,ls2010-cpu1-clk";
 			reg = <0x0 0x60500000 0x0 0x1000>,
 			      <0x0 0x1300000 0x0 0x1000>;
+			reg-names = "base", "subgate";
 			#clock-cells = <1>;
 		};
 		clk_ddr: clock-controller@a4020000 {
 			compatible = "linkedsemi,ls2010-ddr-clk";
 			reg = <0x0 0xa4020000 0x0 0x1000>,
 			      <0x0 0x60500000 0x0 0x1000>;
+			reg-names = "base", "subgate";
 			#clock-cells = <1>;
 		};
 		clk_periph: clock-controller@96000000 {
 			compatible = "linkedsemi,ls2010-periph-clk";
 			reg = <0x0 0x96000000 0x0 0x1000>,
 			      <0x0 0x60500000 0x0 0x1000>;
+			reg-names = "base", "subgate";
 			#clock-cells = <1>;
 		};
 		clk_pipe: clock-controller@90928000 {
 			compatible = "linkedsemi,ls2010-pipe-clk";
 			reg = <0x0 0x90928000 0x0 0x1000>,
 			      <0x0 0x60500000 0x0 0x1000>;
+			reg-names = "base", "subgate";
 			#clock-cells = <1>;
 		};
 		rst_cpu0: reset-controller@1300000 {

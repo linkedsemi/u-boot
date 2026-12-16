@@ -1,19 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0
 #include <asm/io.h>
 #include <dm.h>
+#include <dm/device_compat.h>
 #include <dm/pinctrl.h>
+#include <linux/err.h>
+#include <regmap.h>
+#include <syscon.h>
 #include <linux/bitops.h>
 #include <linux/types.h>
 
-#define ANA_CPU_SYS_BASE		0xA0003000
-#define CPU1_SYS_BASE			0x60500000
-#define CPU0_SYS_BASE			0x01300000
-
-#define LS_ANA_SPI_CLK_CFG		0x34
-#define LS_ANA_FUNC1_AABBCCDD_EN	0x3C
 #define LS_ANA_PAD_IE_2			0x13C
 #define LS_ANA_PAD_IE_5			0x148
-#define LS_ANA_PAD_IE_7			0x150
 #define LS_ANA_GPYZEEFF_IE		0x14C
 #define LS_ANA_GPYZEEFF_PU		0x1C0
 #define LS_ANA_GPYZEEFF_PD		0x1E4
@@ -26,54 +23,17 @@
 #define LS_ANA_GPYZEEFF_SCHMITT	0x298
 #define LS_ANA_GPYZEEFF_SLEW		0x2bc
 
-#define LS_CPU1_CLK_EN			0x4C
-#define LS_CPU1_SSI_CLK_CG0		0x54
-#define LS_CPU1_SOFT_RST_N_REG0		0x84
-#define LS_CPU1_SOFT_RST_N_REG0_CLR	0x88
-#define LS_CPU1_SOFT_FWSPI_SS_IN_N	0x1A8
-#define LS_CPU1_SOFT_FWSPI_OSCLK_INV	0x1AC
-
-#define LS_CPU0_AHB_GATE		0x190
-#define LS_CPU0_AXI_GATE		0x194
-#define LS_CPU0_AHB_TOP_RST_N		0x158
-#define LS_CPU0_AHB_TOP_RST_N_CLR	0x15C
-#define LS_CPU0_PLL_TOP_RST_N		0x160
-#define LS_CPU0_PLL_TOP_RST_N_CLR	0x164
-
 #define LS_FUNC1_JTAGMS_EN		0x40
 #define LS_FUNC2_JTAGMS_EN		0x64
-#define LS_JTAGMS_PINS			5
 #define LS_JTAGMS_MASK			GENMASK(4, 0)
 
-#define LS_NUM_PINS			254
 #define LS_PAD_IE_ABCD			0x134
 #define LS_PAD_REG(type_base, reg_group)	((type_base) + (reg_group) * 0x4)
 #define LS_DS0_BASE			0x1f0
 #define LS_DS_REG(bit, grp)		(LS_DS0_BASE + (bit) * 0x24 + (grp) * 0x4)
-#define LS_UART_RX_BASE			0x530
-#define LS_UART_TX_BASE			0x540
-#define LS_UART_FIELD_WIDTH		8
-#define LS_UART_FIELD_REG(base, idx)	((base) + ((idx) / 4) * 0x4)
-#define LS_UART_FIELD_SHIFT(idx)	(((idx) % 4) * 8)
 
 static const u32 ls_funcN_base[5] = { 0x20, 0x44, 0x68, 0x88, 0xa8 };
 #define LS_FUNC_REG(n, reg_idx)	(ls_funcN_base[(n) - 1] + (reg_idx) * 0x4)
-
-enum ls_pad_type {
-	LS_PAD_EMMC = 0,
-	LS_PAD_IO33_X = 1,
-	LS_PAD_IO33_Y = 2,
-	LS_PAD_IO10 = 3,
-	LS_PAD_IO18_ADC = 4,
-	LS_PAD_IO18 = 5,
-};
-
-struct ls_pad_desc {
-	u8 pad_group;
-	u8 bit;
-	u8 pad_type;
-	u8 pu_idx;
-};
 
 struct ls_pin_data {
 	u8 func;
@@ -83,11 +43,16 @@ struct ls_pin_data {
 	u8 ie_bit;
 };
 
-enum ls_uart_dir {
-	LS_UART_DIR_NONE = 0,
-	LS_UART_DIR_RX,
-	LS_UART_DIR_TX,
-};
+#define LS_GROUP_FLAG_JTAG_GPIO		BIT(0)
+#define LS_GROUP_FLAG_JTAG_MJTAG	BIT(1)
+#define LS_GROUP_FLAG_JTAG_IDLE		BIT(2)
+#define LS_FUNC_FLAG_I2C		BIT(0)
+#define LS_FUNC_FLAG_EMMC		BIT(1)
+#define LS_FUNC_FLAG_RGMII0		BIT(2)
+
+struct ls2010_pinctrl_priv;
+struct ls_pingroup;
+struct ls_pin_function;
 
 struct ls_pingroup {
 	const char *name;
@@ -95,291 +60,36 @@ struct ls_pingroup {
 	unsigned int npins;
 	const struct ls_pin_data *mux;
 	unsigned int nmux;
-	u8 dir;
-	u8 pad;
 	u8 i2c_mux_bit;
 	u8 i2c_mux_val;
+	u32 flags;
+	int (*apply)(struct udevice *dev, const struct ls_pingroup *grp,
+		     const struct ls_pin_function *fn);
 };
 
 struct ls_pin_function {
 	const char *name;
-	const char * const *groups;
+	const struct ls_pingroup * const *groups;
 	unsigned int ngroups;
 	s8 ip;
+	u32 flags;
+	u8 i2c_bus;
+	int (*apply)(struct udevice *dev, const struct ls_pingroup *grp,
+		     const struct ls_pin_function *fn);
 };
 
 struct ls2010_pinctrl_priv {
-	void __iomem *base;
-	void __iomem *cpu1_sys_base;
-	void __iomem *cpu0_sys_base;
-	bool emmc_bias_done;
+	struct regmap *ana;
 };
 
-static const struct ls_pad_desc ls_pad_table[LS_NUM_PINS] __maybe_unused = {
-
-	{0, 0, LS_PAD_EMMC, 0}, {0, 1, LS_PAD_EMMC, 0},
-	{0, 2, LS_PAD_EMMC, 0}, {0, 3, LS_PAD_EMMC, 0},
-	{0, 4, LS_PAD_EMMC, 0}, {0, 5, LS_PAD_EMMC, 0},
-	{0, 6, LS_PAD_EMMC, 0}, {0, 7, LS_PAD_EMMC, 0},
-
-	{0, 8, LS_PAD_IO33_X, 0}, {0, 9, LS_PAD_IO33_X, 0},
-	{0, 10, LS_PAD_IO33_X, 0}, {0, 11, LS_PAD_IO33_X, 0},
-	{0, 12, LS_PAD_IO33_X, 0}, {0, 13, LS_PAD_IO33_X, 0},
-	{0, 14, LS_PAD_IO33_X, 0}, {0, 15, LS_PAD_IO33_X, 0},
-
-	{0, 16, LS_PAD_IO33_X, 0}, {0, 17, LS_PAD_IO33_X, 0},
-	{0, 18, LS_PAD_IO33_X, 0}, {0, 19, LS_PAD_IO33_X, 0},
-	{0, 20, LS_PAD_IO33_X, 0}, {0, 21, LS_PAD_IO33_X, 0},
-	{0, 22, LS_PAD_IO33_X, 0}, {0, 23, LS_PAD_IO33_X, 0},
-
-	{0, 24, LS_PAD_IO33_X, 0}, {0, 25, LS_PAD_IO33_X, 0},
-	{0, 26, LS_PAD_IO33_X, 0}, {0, 27, LS_PAD_IO33_X, 0},
-	{0, 28, LS_PAD_IO33_X, 0}, {0, 29, LS_PAD_IO33_X, 0},
-	{0, 30, LS_PAD_IO33_X, 0}, {0, 31, LS_PAD_IO33_X, 0},
-
-	{1, 0, LS_PAD_IO33_X, 1}, {1, 1, LS_PAD_IO33_X, 1},
-	{1, 2, LS_PAD_IO33_X, 1}, {1, 3, LS_PAD_IO33_X, 1},
-	{1, 4, LS_PAD_IO33_X, 1}, {1, 5, LS_PAD_IO33_X, 1},
-	{1, 6, LS_PAD_IO33_X, 1}, {1, 7, LS_PAD_IO33_X, 1},
-
-	{1, 8, LS_PAD_IO33_X, 1}, {1, 9, LS_PAD_IO33_X, 1},
-	{1, 10, LS_PAD_IO33_X, 1}, {1, 11, LS_PAD_IO33_X, 1},
-	{1, 12, LS_PAD_IO33_X, 1}, {1, 13, LS_PAD_IO33_X, 1},
-	{1, 14, LS_PAD_IO33_X, 1}, {1, 15, LS_PAD_IO33_X, 1},
-
-	{1, 16, LS_PAD_IO33_X, 1}, {1, 17, LS_PAD_IO33_X, 1},
-	{1, 18, LS_PAD_IO33_X, 1}, {1, 19, LS_PAD_IO33_X, 1},
-	{1, 20, LS_PAD_IO33_X, 1}, {1, 21, LS_PAD_IO33_X, 1},
-	{1, 22, LS_PAD_IO33_X, 1}, {1, 23, LS_PAD_IO33_X, 1},
-
-	{1, 24, LS_PAD_IO33_X, 1}, {1, 25, LS_PAD_IO33_X, 1},
-	{1, 26, LS_PAD_IO33_X, 1}, {1, 27, LS_PAD_IO33_X, 1},
-
-	{2, 0, LS_PAD_IO33_X, 2}, {2, 1, LS_PAD_IO33_X, 2},
-	{2, 2, LS_PAD_IO33_X, 2}, {2, 3, LS_PAD_IO33_X, 2},
-	{2, 4, LS_PAD_IO33_X, 2}, {2, 5, LS_PAD_IO33_X, 2},
-	{2, 6, LS_PAD_IO33_X, 2}, {2, 7, LS_PAD_IO33_X, 2},
-
-	{2, 8, LS_PAD_IO10, 3}, {2, 9, LS_PAD_IO10, 3},
-	{2, 10, LS_PAD_IO10, 3}, {2, 11, LS_PAD_IO10, 3},
-	{2, 12, LS_PAD_IO10, 3}, {2, 13, LS_PAD_IO10, 3},
-	{2, 14, LS_PAD_IO10, 3}, {2, 15, LS_PAD_IO10, 3},
-
-	{2, 16, LS_PAD_IO10, 4}, {2, 17, LS_PAD_IO10, 4},
-	{2, 18, LS_PAD_IO10, 4}, {2, 19, LS_PAD_IO10, 4},
-	{2, 20, LS_PAD_IO10, 4}, {2, 21, LS_PAD_IO10, 4},
-	{2, 22, LS_PAD_IO10, 4}, {2, 23, LS_PAD_IO10, 4},
-
-	{2, 24, LS_PAD_IO33_Y, 2}, {2, 25, LS_PAD_IO33_Y, 2},
-	{2, 26, LS_PAD_IO33_Y, 2}, {2, 27, LS_PAD_IO33_Y, 2},
-	{2, 28, LS_PAD_IO33_Y, 2}, {2, 29, LS_PAD_IO33_Y, 2},
-	{2, 30, LS_PAD_IO33_Y, 2}, {2, 31, LS_PAD_IO33_Y, 2},
-
-	{3, 0, LS_PAD_IO33_Y, 5}, {3, 1, LS_PAD_IO33_Y, 5},
-	{3, 2, LS_PAD_IO33_Y, 5}, {3, 3, LS_PAD_IO33_Y, 5},
-	{3, 4, LS_PAD_IO33_Y, 5}, {3, 5, LS_PAD_IO33_Y, 5},
-	{3, 6, LS_PAD_IO33_Y, 5}, {3, 7, LS_PAD_IO33_Y, 5},
-
-	{3, 8, LS_PAD_IO33_Y, 5}, {3, 9, LS_PAD_IO33_Y, 5},
-	{3, 10, LS_PAD_IO33_Y, 5}, {3, 11, LS_PAD_IO33_Y, 5},
-	{3, 12, LS_PAD_IO33_Y, 5}, {3, 13, LS_PAD_IO33_Y, 5},
-	{3, 14, LS_PAD_IO33_Y, 5}, {3, 15, LS_PAD_IO33_Y, 5},
-
-	{3, 16, LS_PAD_IO33_Y, 5}, {3, 17, LS_PAD_IO33_Y, 5},
-	{3, 18, LS_PAD_IO33_Y, 5}, {3, 19, LS_PAD_IO33_Y, 5},
-	{3, 20, LS_PAD_IO33_Y, 5}, {3, 21, LS_PAD_IO33_Y, 5},
-	{3, 22, LS_PAD_IO33_Y, 5}, {3, 23, LS_PAD_IO33_Y, 5},
-
-	{3, 24, LS_PAD_IO33_Y, 5}, {3, 25, LS_PAD_IO33_Y, 5},
-	{3, 26, LS_PAD_IO33_Y, 5}, {3, 27, LS_PAD_IO33_Y, 5},
-	{3, 28, LS_PAD_IO33_Y, 5}, {3, 29, LS_PAD_IO33_Y, 5},
-	{3, 30, LS_PAD_IO33_Y, 5}, {3, 31, LS_PAD_IO33_Y, 5},
-
-	{4, 0, LS_PAD_IO33_Y, 6}, {4, 1, LS_PAD_IO33_Y, 6},
-	{4, 2, LS_PAD_IO33_Y, 6}, {4, 3, LS_PAD_IO33_Y, 6},
-	{4, 4, LS_PAD_IO33_Y, 6}, {4, 5, LS_PAD_IO33_Y, 6},
-	{4, 6, LS_PAD_IO33_Y, 6}, {4, 7, LS_PAD_IO33_Y, 6},
-
-	{4, 8, LS_PAD_IO33_Y, 6}, {4, 9, LS_PAD_IO33_Y, 6},
-	{4, 10, LS_PAD_IO33_Y, 6}, {4, 11, LS_PAD_IO33_Y, 6},
-	{4, 12, LS_PAD_IO33_Y, 6}, {4, 13, LS_PAD_IO33_Y, 6},
-	{4, 14, LS_PAD_IO33_Y, 6}, {4, 15, LS_PAD_IO33_Y, 6},
-
-	{4, 16, LS_PAD_IO33_Y, 6}, {4, 17, LS_PAD_IO33_Y, 6},
-	{4, 18, LS_PAD_IO33_Y, 6}, {4, 19, LS_PAD_IO33_Y, 6},
-	{4, 20, LS_PAD_IO33_Y, 6}, {4, 21, LS_PAD_IO33_Y, 6},
-	{4, 22, LS_PAD_IO33_Y, 6}, {4, 23, LS_PAD_IO33_Y, 6},
-
-	{4, 24, LS_PAD_IO33_Y, 6}, {4, 25, LS_PAD_IO33_Y, 6},
-	{4, 26, LS_PAD_IO33_Y, 6}, {4, 27, LS_PAD_IO33_Y, 6},
-	{4, 28, LS_PAD_IO33_Y, 6}, {4, 29, LS_PAD_IO33_Y, 6},
-	{4, 30, LS_PAD_IO33_Y, 6}, {4, 31, LS_PAD_IO33_Y, 6},
-
-	{5, 0, LS_PAD_IO33_Y, 7}, {5, 1, LS_PAD_IO33_Y, 7},
-	{5, 2, LS_PAD_IO33_Y, 7}, {5, 3, LS_PAD_IO33_Y, 7},
-	{5, 4, LS_PAD_IO33_Y, 7}, {5, 5, LS_PAD_IO33_Y, 7},
-	{5, 6, LS_PAD_IO33_Y, 7}, {5, 7, LS_PAD_IO33_Y, 7},
-
-	{5, 8, LS_PAD_IO33_Y, 7}, {5, 9, LS_PAD_IO33_Y, 7},
-	{5, 10, LS_PAD_IO33_Y, 7}, {5, 11, LS_PAD_IO33_Y, 7},
-	{5, 12, LS_PAD_IO33_Y, 7}, {5, 13, LS_PAD_IO33_Y, 7},
-	{5, 14, LS_PAD_IO33_Y, 7}, {5, 15, LS_PAD_IO33_Y, 7},
-
-	{5, 16, LS_PAD_IO33_Y, 7}, {5, 17, LS_PAD_IO33_Y, 7},
-	{5, 18, LS_PAD_IO33_Y, 7}, {5, 19, LS_PAD_IO33_Y, 7},
-	{5, 20, LS_PAD_IO33_Y, 7}, {5, 21, LS_PAD_IO33_Y, 7},
-	{5, 22, LS_PAD_IO33_Y, 7}, {5, 23, LS_PAD_IO33_Y, 7},
-
-	{5, 24, LS_PAD_IO33_Y, 7}, {5, 25, LS_PAD_IO33_Y, 7},
-	{5, 26, LS_PAD_IO33_Y, 7}, {5, 27, LS_PAD_IO33_Y, 7},
-	{5, 28, LS_PAD_IO33_Y, 7}, {5, 29, LS_PAD_IO33_Y, 7},
-	{5, 30, LS_PAD_IO33_Y, 7}, {5, 31, LS_PAD_IO33_Y, 7},
-
-	{6, 0, LS_PAD_IO18_ADC, 8}, {6, 1, LS_PAD_IO18_ADC, 8},
-	{6, 2, LS_PAD_IO18_ADC, 8}, {6, 3, LS_PAD_IO18_ADC, 8},
-	{6, 4, LS_PAD_IO18_ADC, 8}, {6, 5, LS_PAD_IO18_ADC, 8},
-	{6, 6, LS_PAD_IO18_ADC, 8}, {6, 7, LS_PAD_IO18_ADC, 8},
-
-	{6, 8, LS_PAD_IO18_ADC, 8}, {6, 9, LS_PAD_IO18_ADC, 8},
-	{6, 10, LS_PAD_IO18_ADC, 8}, {6, 11, LS_PAD_IO18_ADC, 8},
-	{6, 12, LS_PAD_IO18_ADC, 8}, {6, 13, LS_PAD_IO18_ADC, 8},
-	{6, 14, LS_PAD_IO18_ADC, 8}, {6, 15, LS_PAD_IO18_ADC, 8},
-
-	{7, 0, LS_PAD_IO33_Y, 9}, {7, 1, LS_PAD_IO33_Y, 9},
-	{7, 2, LS_PAD_IO33_Y, 9}, {7, 3, LS_PAD_IO33_Y, 9},
-	{7, 4, LS_PAD_IO33_Y, 9}, {7, 5, LS_PAD_IO33_Y, 9},
-	{7, 6, LS_PAD_IO33_Y, 9}, {7, 7, LS_PAD_IO33_Y, 9},
-
-	{7, 8, LS_PAD_IO33_X, 9}, {7, 9, LS_PAD_IO33_X, 9},
-	{7, 10, LS_PAD_IO33_X, 9}, {7, 11, LS_PAD_IO33_X, 9},
-	{7, 12, LS_PAD_IO33_X, 9}, {7, 13, LS_PAD_IO33_X, 9},
-	{7, 14, LS_PAD_IO33_X, 9}, {7, 15, LS_PAD_IO33_X, 9},
-
-	{7, 16, LS_PAD_IO18, 9}, {7, 17, LS_PAD_IO18, 9},
-	{7, 18, LS_PAD_IO18, 9}, {7, 19, LS_PAD_IO18, 9},
-	{7, 20, LS_PAD_IO18, 9}, {7, 21, LS_PAD_IO18, 9},
-	{7, 22, LS_PAD_IO18, 9}, {7, 23, LS_PAD_IO18, 9},
-
-	{7, 24, LS_PAD_IO18, 9},
-
-	{6, 16, LS_PAD_EMMC, 8}, {6, 17, LS_PAD_EMMC, 8},
-	{6, 18, LS_PAD_EMMC, 8}, {6, 19, LS_PAD_EMMC, 8},
-	{6, 20, LS_PAD_EMMC, 8}, {6, 21, LS_PAD_EMMC, 8},
-	{6, 22, LS_PAD_EMMC, 8}, {6, 23, LS_PAD_EMMC, 8},
-
-	{6, 24, LS_PAD_EMMC, 8}, {6, 25, LS_PAD_EMMC, 8},
-	{6, 26, LS_PAD_EMMC, 8}, {6, 27, LS_PAD_EMMC, 8},
-
-	{8, 0, LS_PAD_IO18, 10}, {8, 1, LS_PAD_IO18, 10},
-	{8, 2, LS_PAD_IO18, 10}, {8, 3, LS_PAD_IO18, 10},
-	{8, 4, LS_PAD_IO18, 10},
-
-	{8, 5, LS_PAD_IO18_ADC, 10}, {8, 6, LS_PAD_IO18_ADC, 10},
-	{8, 7, LS_PAD_IO18_ADC, 10}, {8, 8, LS_PAD_IO18_ADC, 10},
-	{8, 9, LS_PAD_IO18_ADC, 10}, {8, 10, LS_PAD_IO18_ADC, 10},
-	{8, 11, LS_PAD_IO18_ADC, 10}, {8, 12, LS_PAD_IO18_ADC, 10},
-};
-
-static const char * const ls_pin_names[LS_NUM_PINS] __maybe_unused = {
-
-	"gpioa0", "gpioa1", "gpioa2", "gpioa3",
-	"gpioa4", "gpioa5", "gpioa6", "gpioa7",
-
-	"gpiob0", "gpiob1", "gpiob2", "gpiob3",
-	"gpiob4", "gpiob5", "gpiob6", "gpiob7",
-
-	"gpioc0", "gpioc1", "gpioc2", "gpioc3",
-	"gpioc4", "gpioc5", "gpioc6", "gpioc7",
-
-	"gpiod0", "gpiod1", "gpiod2", "gpiod3",
-	"gpiod4", "gpiod5", "gpiod6", "gpiod7",
-
-	"gpioe0", "gpioe1", "gpioe2", "gpioe3",
-	"gpioe4", "gpioe5", "gpioe6", "gpioe7",
-
-	"gpiof0", "gpiof1", "gpiof2", "gpiof3",
-	"gpiof4", "gpiof5", "gpiof6", "gpiof7",
-
-	"gpiog0", "gpiog1", "gpiog2", "gpiog3",
-	"gpiog4", "gpiog5", "gpiog6", "gpiog7",
-
-	"gpioh0", "gpioh1", "gpioh2", "gpioh3",
-
-	"gpioi0", "gpioi1", "gpioi2", "gpioi3",
-	"gpioi4", "gpioi5", "gpioi6", "gpioi7",
-
-	"gpioj0", "gpioj1", "gpioj2", "gpioj3",
-	"gpioj4", "gpioj5", "gpioj6", "gpioj7",
-
-	"gpiok0", "gpiok1", "gpiok2", "gpiok3",
-	"gpiok4", "gpiok5", "gpiok6", "gpiok7",
-
-	"gpiol0", "gpiol1", "gpiol2", "gpiol3",
-	"gpiol4", "gpiol5", "gpiol6", "gpiol7",
-
-	"gpiom0", "gpiom1", "gpiom2", "gpiom3",
-	"gpiom4", "gpiom5", "gpiom6", "gpiom7",
-
-	"gpion0", "gpion1", "gpion2", "gpion3",
-	"gpion4", "gpion5", "gpion6", "gpion7",
-
-	"gpioo0", "gpioo1", "gpioo2", "gpioo3",
-	"gpioo4", "gpioo5", "gpioo6", "gpioo7",
-
-	"gpiop0", "gpiop1", "gpiop2", "gpiop3",
-	"gpiop4", "gpiop5", "gpiop6", "gpiop7",
-
-	"gpioq0", "gpioq1", "gpioq2", "gpioq3",
-	"gpioq4", "gpioq5", "gpioq6", "gpioq7",
-
-	"gpior0", "gpior1", "gpior2", "gpior3",
-	"gpior4", "gpior5", "gpior6", "gpior7",
-
-	"gpios0", "gpios1", "gpios2", "gpios3",
-	"gpios4", "gpios5", "gpios6", "gpios7",
-
-	"gpiot0", "gpiot1", "gpiot2", "gpiot3",
-	"gpiot4", "gpiot5", "gpiot6", "gpiot7",
-
-	"gpiou0", "gpiou1", "gpiou2", "gpiou3",
-	"gpiou4", "gpiou5", "gpiou6", "gpiou7",
-
-	"gpiov0", "gpiov1", "gpiov2", "gpiov3",
-	"gpiov4", "gpiov5", "gpiov6", "gpiov7",
-
-	"gpiow0", "gpiow1", "gpiow2", "gpiow3",
-	"gpiow4", "gpiow5", "gpiow6", "gpiow7",
-
-	"gpiox0", "gpiox1", "gpiox2", "gpiox3",
-	"gpiox4", "gpiox5", "gpiox6", "gpiox7",
-
-	"gpioy0", "gpioy1", "gpioy2", "gpioy3",
-	"gpioy4", "gpioy5", "gpioy6", "gpioy7",
-
-	"gpioz0", "gpioz1", "gpioz2", "gpioz3",
-	"gpioz4", "gpioz5", "gpioz6", "gpioz7",
-
-	"gpioaa0", "gpioaa1", "gpioaa2", "gpioaa3",
-	"gpioaa4", "gpioaa5", "gpioaa6", "gpioaa7",
-
-	"gpiobb0", "gpiobb1", "gpiobb2", "gpiobb3",
-	"gpiobb4", "gpiobb5", "gpiobb6", "gpiobb7",
-
-	"gpiocc0", "gpiocc1", "gpiocc2", "gpiocc3",
-	"gpiocc4", "gpiocc5", "gpiocc6", "gpiocc7",
-
-	"gpiodd0",
-
-	"gpioee0", "gpioee1", "gpioee2", "gpioee3",
-	"gpioee4", "gpioee5", "gpioee6", "gpioee7",
-
-	"gpioff0", "gpioff1", "gpioff2", "gpioff3",
-
-	"jtagms0", "jtagms1", "jtagms2", "jtagms3", "jtagms4",
-
-	"aio0", "aio1", "aio2", "aio3",
-	"aio4", "aio5", "aio6", "aio7",
-};
+static int ls2010_emmc_apply(struct udevice *dev, const struct ls_pingroup *grp,
+			     const struct ls_pin_function *fn);
+static int ls2010_rgmii0_apply(struct udevice *dev, const struct ls_pingroup *grp,
+			       const struct ls_pin_function *fn);
+static int ls2010_i2c_apply(struct udevice *dev, const struct ls_pingroup *grp,
+			    const struct ls_pin_function *fn);
+static int ls2010_jtag_apply(struct udevice *dev, const struct ls_pingroup *grp,
+			     const struct ls_pin_function *fn);
 
 static const unsigned int ls_jtagms_pins[] = { 241, 242, 243, 244, 245 };
 
@@ -405,6 +115,8 @@ static const struct ls_pingroup ls_jtagms_gpio_group = {
 	.mux = ls_jtagms_mux_gpio,
 	.nmux = ARRAY_SIZE(ls_jtagms_mux_gpio),
 	.i2c_mux_bit = 0xff,
+	.flags = LS_GROUP_FLAG_JTAG_GPIO,
+	.apply = ls2010_jtag_apply,
 };
 static const struct ls_pingroup ls_jtagms_mjtag_group = {
 	.name = "jtagms_mjtag",
@@ -413,6 +125,8 @@ static const struct ls_pingroup ls_jtagms_mjtag_group = {
 	.mux = ls_jtagms_mux_mjtag,
 	.nmux = ARRAY_SIZE(ls_jtagms_mux_mjtag),
 	.i2c_mux_bit = 0xff,
+	.flags = LS_GROUP_FLAG_JTAG_MJTAG,
+	.apply = ls2010_jtag_apply,
 };
 
 static const struct ls_pingroup ls_jtagms_idle_group = {
@@ -420,6 +134,8 @@ static const struct ls_pingroup ls_jtagms_idle_group = {
 	.pins = ls_jtagms_pins,
 	.npins = ARRAY_SIZE(ls_jtagms_pins),
 	.i2c_mux_bit = 0xff,
+	.flags = LS_GROUP_FLAG_JTAG_IDLE,
+	.apply = ls2010_jtag_apply,
 };
 
 static const unsigned int ls_i2c0_scl_pins[] = { 164 };
@@ -876,7 +592,7 @@ static const struct ls_pin_data ls_peci_mux[] = {
 	{ .func = 1, .reg_idx = 7, .bit = 17 },
 };
 
-#define LS_PIN_GROUP(groupname)						\
+#define LS_PIN_GROUP_FLAGS(groupname, _flags)				\
 	{								\
 		.name = #groupname,					\
 		.pins = ls_##groupname##_pins,				\
@@ -884,7 +600,10 @@ static const struct ls_pin_data ls_peci_mux[] = {
 		.mux = ls_##groupname##_mux,				\
 		.nmux = ARRAY_SIZE(ls_##groupname##_mux),		\
 		.i2c_mux_bit = 0xff,					\
+		.flags = (_flags),					\
 	}
+
+#define LS_PIN_GROUP(groupname) LS_PIN_GROUP_FLAGS(groupname, 0)
 
 #define LS_PWM_TACH_GROUP(_name, _pin, _func, _reg, _bit)		\
 	static const unsigned int ls_##_name##_pins[] = { _pin };		\
@@ -1089,33 +808,6 @@ static const struct ls_pin_data ls_vga_vs_mux[] = {
 
 static const struct ls_pingroup ls_vga_hs_group = LS_PIN_GROUP(vga_hs);
 static const struct ls_pingroup ls_vga_vs_group = LS_PIN_GROUP(vga_vs);
-
-static const unsigned int ls_fwspi_pins[] = {
-	212, 213, 214, 215, 216, 217,
-	220, 221, 222, 223,
-};
-
-static const struct ls_pin_data ls_fwspi_mux[] = {
-	{ .func = 1, .reg_idx = 7, .bit = 8 },
-	{ .func = 1, .reg_idx = 7, .bit = 9 },
-	{ .func = 1, .reg_idx = 7, .bit = 10 },
-	{ .func = 1, .reg_idx = 7, .bit = 11 },
-	{ .func = 1, .reg_idx = 7, .bit = 12 },
-	{ .func = 1, .reg_idx = 7, .bit = 13 },
-	{ .func = 1, .reg_idx = 7, .bit = 16 },
-	{ .func = 1, .reg_idx = 7, .bit = 17 },
-	{ .func = 1, .reg_idx = 7, .bit = 18 },
-	{ .func = 1, .reg_idx = 7, .bit = 19 },
-};
-
-static const struct ls_pingroup ls_fwspi_group = {
-	.name = "FWSPI",
-	.pins = ls_fwspi_pins,
-	.npins = ARRAY_SIZE(ls_fwspi_pins),
-	.mux = ls_fwspi_mux,
-	.nmux = ARRAY_SIZE(ls_fwspi_mux),
-	.i2c_mux_bit = 0xff,
-};
 
 static const unsigned int ls_sgpm0_pins[] = { 204, 205, 206, 207, 208 };
 static const unsigned int ls_sgpm1_pins[] = { 209, 210, 211, 58, 59 };
@@ -1359,79 +1051,6 @@ static const struct ls_pingroup ls_emmc_rst_n_group =
 
 #undef LS_PIN_GROUP
 
-static const unsigned int ls_uart_pad_pins[] = {
-	68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-};
-
-#define LS_UART_GROUP(_name, _padi, _dir)				\
-	{								\
-		.name = _name,						\
-		.pins = &ls_uart_pad_pins[_padi],			\
-		.npins = 1,						\
-		.dir = LS_UART_DIR_##_dir,				\
-		.pad = _padi,						\
-		.i2c_mux_bit = 0xff,					\
-	}
-
-static const struct ls_pingroup ls_pad_uart0_rx_group =
-	LS_UART_GROUP("pad_uart0-rx", 0, RX);
-static const struct ls_pingroup ls_pad_uart0_tx_group =
-	LS_UART_GROUP("pad_uart0-tx", 0, TX);
-static const struct ls_pingroup ls_pad_uart1_rx_group =
-	LS_UART_GROUP("pad_uart1-rx", 1, RX);
-static const struct ls_pingroup ls_pad_uart1_tx_group =
-	LS_UART_GROUP("pad_uart1-tx", 1, TX);
-static const struct ls_pingroup ls_pad_uart2_rx_group =
-	LS_UART_GROUP("pad_uart2-rx", 2, RX);
-static const struct ls_pingroup ls_pad_uart2_tx_group =
-	LS_UART_GROUP("pad_uart2-tx", 2, TX);
-static const struct ls_pingroup ls_pad_uart30_rx_group =
-	LS_UART_GROUP("pad_uart30-rx", 3, RX);
-static const struct ls_pingroup ls_pad_uart30_tx_group =
-	LS_UART_GROUP("pad_uart30-tx", 3, TX);
-static const struct ls_pingroup ls_pad_uart4_rx_group =
-	LS_UART_GROUP("pad_uart4-rx", 4, RX);
-static const struct ls_pingroup ls_pad_uart4_tx_group =
-	LS_UART_GROUP("pad_uart4-tx", 4, TX);
-static const struct ls_pingroup ls_pad_uart5_rx_group =
-	LS_UART_GROUP("pad_uart5-rx", 5, RX);
-static const struct ls_pingroup ls_pad_uart5_tx_group =
-	LS_UART_GROUP("pad_uart5-tx", 5, TX);
-static const struct ls_pingroup ls_pad_uart6_rx_group =
-	LS_UART_GROUP("pad_uart6-rx", 6, RX);
-static const struct ls_pingroup ls_pad_uart6_tx_group =
-	LS_UART_GROUP("pad_uart6-tx", 6, TX);
-static const struct ls_pingroup ls_pad_uart7_rx_group =
-	LS_UART_GROUP("pad_uart7-rx", 7, RX);
-static const struct ls_pingroup ls_pad_uart7_tx_group =
-	LS_UART_GROUP("pad_uart7-tx", 7, TX);
-static const struct ls_pingroup ls_pad_uart8_rx_group =
-	LS_UART_GROUP("pad_uart8-rx", 8, RX);
-static const struct ls_pingroup ls_pad_uart8_tx_group =
-	LS_UART_GROUP("pad_uart8-tx", 8, TX);
-static const struct ls_pingroup ls_pad_uart9_rx_group =
-	LS_UART_GROUP("pad_uart9-rx", 9, RX);
-static const struct ls_pingroup ls_pad_uart9_tx_group =
-	LS_UART_GROUP("pad_uart9-tx", 9, TX);
-static const struct ls_pingroup ls_pad_uart10_rx_group =
-	LS_UART_GROUP("pad_uart10-rx", 10, RX);
-static const struct ls_pingroup ls_pad_uart10_tx_group =
-	LS_UART_GROUP("pad_uart10-tx", 10, TX);
-static const struct ls_pingroup ls_pad_uart11_rx_group =
-	LS_UART_GROUP("pad_uart11-rx", 11, RX);
-static const struct ls_pingroup ls_pad_uart11_tx_group =
-	LS_UART_GROUP("pad_uart11-tx", 11, TX);
-static const struct ls_pingroup ls_pad_uart12_rx_group =
-	LS_UART_GROUP("pad_uart12-rx", 12, RX);
-static const struct ls_pingroup ls_pad_uart12_tx_group =
-	LS_UART_GROUP("pad_uart12-tx", 12, TX);
-static const struct ls_pingroup ls_pad_uart31_rx_group =
-	LS_UART_GROUP("pad_uart31-rx", 13, RX);
-static const struct ls_pingroup ls_pad_uart31_tx_group =
-	LS_UART_GROUP("pad_uart31-tx", 13, TX);
-
-#undef LS_UART_GROUP
-
 static const struct ls_pingroup *ls_pingroups[] = {
 	&ls_jtagms_gpio_group,
 	&ls_jtagms_mjtag_group,
@@ -1511,7 +1130,6 @@ static const struct ls_pingroup *ls_pingroups[] = {
 	&ls_spi2_miso_group,
 	&ls_vga_hs_group,
 	&ls_vga_vs_group,
-	&ls_fwspi_group,
 	&ls_sgpm0_group,
 	&ls_sgpm1_group,
 	&ls_sgpio_mon0_group,
@@ -1560,20 +1178,6 @@ static const struct ls_pingroup *ls_pingroups[] = {
 	&ls_emmc_dat6_group,	&ls_emmc_dat7_group,
 	&ls_emmc_cdn_group,	&ls_emmc_rst_n_group,
 
-	&ls_pad_uart0_rx_group,	&ls_pad_uart0_tx_group,
-	&ls_pad_uart1_rx_group,	&ls_pad_uart1_tx_group,
-	&ls_pad_uart2_rx_group,	&ls_pad_uart2_tx_group,
-	&ls_pad_uart30_rx_group, &ls_pad_uart30_tx_group,
-	&ls_pad_uart4_rx_group,	&ls_pad_uart4_tx_group,
-	&ls_pad_uart5_rx_group,	&ls_pad_uart5_tx_group,
-	&ls_pad_uart6_rx_group,	&ls_pad_uart6_tx_group,
-	&ls_pad_uart7_rx_group,	&ls_pad_uart7_tx_group,
-	&ls_pad_uart8_rx_group,	&ls_pad_uart8_tx_group,
-	&ls_pad_uart9_rx_group,	&ls_pad_uart9_tx_group,
-	&ls_pad_uart10_rx_group, &ls_pad_uart10_tx_group,
-	&ls_pad_uart11_rx_group, &ls_pad_uart11_tx_group,
-	&ls_pad_uart12_rx_group, &ls_pad_uart12_tx_group,
-	&ls_pad_uart31_rx_group, &ls_pad_uart31_tx_group,
 	&ls_peci_group,
 	&ls_i3c_hv0_scl_group,	&ls_i3c_hv0_sda_group,
 	&ls_i3c_hv1_scl_group,	&ls_i3c_hv1_sda_group,
@@ -1604,155 +1208,254 @@ static const struct ls_pingroup *ls_pingroups[] = {
 	&ls_tach14_group,	&ls_tach15_group,
 };
 
-static const char * const ls_gpio_func_groups[] = { "jtagms_gpio" };
-static const char * const ls_mjtag_func_groups[] = { "jtagms_mjtag" };
-static const char * const ls_jtagms_idle_func_groups[] = { "jtagms_idle" };
-static const char * const ls_i2c0_func_groups[] = {
-	"i2c0_scl", "i2c0_sda", "i2c0_scl1", "i2c0_sda1",
+static const struct ls_pingroup * const ls_gpio_func_groups[] = {
+	&ls_jtagms_gpio_group
 };
-static const char * const ls_i2c1_func_groups[] = {
-	"i2c1_scl", "i2c1_sda", "i2c1_scl1", "i2c1_sda1",
+static const struct ls_pingroup * const ls_mjtag_func_groups[] = {
+	&ls_jtagms_mjtag_group
 };
-static const char * const ls_i2c2_func_groups[] = {
-	"i2c2_scl", "i2c2_sda", "i2c2_scl1", "i2c2_sda1",
+static const struct ls_pingroup * const ls_jtagms_idle_func_groups[] = {
+	&ls_jtagms_idle_group
 };
-static const char * const ls_i2c3_func_groups[] = {
-	"i2c3_scl", "i2c3_sda", "i2c3_scl1", "i2c3_sda1",
+static const struct ls_pingroup * const ls_i2c0_func_groups[] = {
+	&ls_i2c0_scl_group,
+	&ls_i2c0_sda_group,
+	&ls_i2c0_scl1_group,
+	&ls_i2c0_sda1_group
 };
-static const char * const ls_i2c4_func_groups[] = {
-	"i2c4_scl", "i2c4_sda", "i2c4_scl1", "i2c4_sda1",
+static const struct ls_pingroup * const ls_i2c1_func_groups[] = {
+	&ls_i2c1_scl_group,
+	&ls_i2c1_sda_group,
+	&ls_i2c1_scl1_group,
+	&ls_i2c1_sda1_group
 };
-static const char * const ls_i2c5_func_groups[] = {
-	"i2c5_scl", "i2c5_sda", "i2c5_smba",
+static const struct ls_pingroup * const ls_i2c2_func_groups[] = {
+	&ls_i2c2_scl_group,
+	&ls_i2c2_sda_group,
+	&ls_i2c2_scl1_group,
+	&ls_i2c2_sda1_group
 };
-static const char * const ls_i2c6_func_groups[] = {
-	"i2c6_scl", "i2c6_sda",
+static const struct ls_pingroup * const ls_i2c3_func_groups[] = {
+	&ls_i2c3_scl_group,
+	&ls_i2c3_sda_group,
+	&ls_i2c3_scl1_group,
+	&ls_i2c3_sda1_group
 };
-static const char * const ls_i2c7_func_groups[] = {
-	"i2c7_scl", "i2c7_sda",
+static const struct ls_pingroup * const ls_i2c4_func_groups[] = {
+	&ls_i2c4_scl_group,
+	&ls_i2c4_sda_group,
+	&ls_i2c4_scl1_group,
+	&ls_i2c4_sda1_group
 };
-static const char * const ls_i2c8_func_groups[] = {
-	"i2c8_scl", "i2c8_sda", "i2c8_scl1", "i2c8_sda1",
+static const struct ls_pingroup * const ls_i2c5_func_groups[] = {
+	&ls_i2c5_scl_group,
+	&ls_i2c5_sda_group,
+	&ls_i2c5_smba_group
 };
-static const char * const ls_i2c9_func_groups[] = {
-	"i2c9_scl", "i2c9_sda", "i2c9_scl1", "i2c9_sda1",
+static const struct ls_pingroup * const ls_i2c6_func_groups[] = {
+	&ls_i2c6_scl_group,
+	&ls_i2c6_sda_group
 };
-static const char * const ls_i2c10_func_groups[] = {
-	"i2c10_scl", "i2c10_sda", "i2c10_scl1", "i2c10_sda1",
+static const struct ls_pingroup * const ls_i2c7_func_groups[] = {
+	&ls_i2c7_scl_group,
+	&ls_i2c7_sda_group
 };
-static const char * const ls_can0_func_groups[] = {
-	"can0_tx", "can0_rx",
+static const struct ls_pingroup * const ls_i2c8_func_groups[] = {
+	&ls_i2c8_scl_group,
+	&ls_i2c8_sda_group,
+	&ls_i2c8_scl1_group,
+	&ls_i2c8_sda1_group
 };
-static const char * const ls_i2c11_func_groups[] = {
-	"i2c11_scl", "i2c11_sda", "i2c11_scl1", "i2c11_sda1",
+static const struct ls_pingroup * const ls_i2c9_func_groups[] = {
+	&ls_i2c9_scl_group,
+	&ls_i2c9_sda_group,
+	&ls_i2c9_scl1_group,
+	&ls_i2c9_sda1_group
 };
-static const char * const ls_i2c12_func_groups[] = {
-	"i2c12_scl", "i2c12_sda", "i2c12_scl1", "i2c12_sda1",
+static const struct ls_pingroup * const ls_i2c10_func_groups[] = {
+	&ls_i2c10_scl_group,
+	&ls_i2c10_sda_group,
+	&ls_i2c10_scl1_group,
+	&ls_i2c10_sda1_group
 };
-static const char * const ls_i2c13_func_groups[] = {
-	"i2c13_scl", "i2c13_sda", "i2c13_scl1", "i2c13_sda1",
+static const struct ls_pingroup * const ls_can0_func_groups[] = {
+	&ls_can0_tx_group,
+	&ls_can0_rx_group
 };
-static const char * const ls_i2c14_func_groups[] = {
-	"i2c14_scl", "i2c14_sda", "i2c14_scl1", "i2c14_sda1",
+static const struct ls_pingroup * const ls_i2c11_func_groups[] = {
+	&ls_i2c11_scl_group,
+	&ls_i2c11_sda_group,
+	&ls_i2c11_scl1_group,
+	&ls_i2c11_sda1_group
 };
-static const char * const ls_i2c15_func_groups[] = {
-	"i2c15_scl", "i2c15_sda", "i2c15_scl1", "i2c15_sda1",
+static const struct ls_pingroup * const ls_i2c12_func_groups[] = {
+	&ls_i2c12_scl_group,
+	&ls_i2c12_sda_group,
+	&ls_i2c12_scl1_group,
+	&ls_i2c12_sda1_group
 };
-static const char * const ls_spi0_func_groups[] = {
-	"spi0_sck", "spi0_mosi", "spi0_miso", "spi0_cs0",
+static const struct ls_pingroup * const ls_i2c13_func_groups[] = {
+	&ls_i2c13_scl_group,
+	&ls_i2c13_sda_group,
+	&ls_i2c13_scl1_group,
+	&ls_i2c13_sda1_group
 };
-static const char * const ls_spi1_func_groups[] = {
-	"spi1_sck", "spi1_mosi", "spi1_miso", "spi1_cs0",
+static const struct ls_pingroup * const ls_i2c14_func_groups[] = {
+	&ls_i2c14_scl_group,
+	&ls_i2c14_sda_group,
+	&ls_i2c14_scl1_group,
+	&ls_i2c14_sda1_group
 };
-static const char * const ls_spi2_func_groups[] = {
-	"spi2_sck", "spi2_mosi", "spi2_miso", "spi2_cs0",
+static const struct ls_pingroup * const ls_i2c15_func_groups[] = {
+	&ls_i2c15_scl_group,
+	&ls_i2c15_sda_group,
+	&ls_i2c15_scl1_group,
+	&ls_i2c15_sda1_group
 };
-static const char * const ls_fwspi_func_groups[] = {
-	"FWSPI",
+static const struct ls_pingroup * const ls_spi0_func_groups[] = {
+	&ls_spi0_sck_group,
+	&ls_spi0_mosi_group,
+	&ls_spi0_miso_group,
+	&ls_spi0_cs0_group
 };
-static const char * const ls_vga_func_groups[] = {
-	"vga_hs", "vga_vs",
+static const struct ls_pingroup * const ls_spi1_func_groups[] = {
+	&ls_spi1_sck_group,
+	&ls_spi1_mosi_group,
+	&ls_spi1_miso_group,
+	&ls_spi1_cs0_group
 };
-static const char * const ls_sgpm0_func_groups[] = {
-	"sgpm0_ck", "sgpm0_ld", "sgpm0_ldr", "sgpm0_o", "sgpm0_i",
+static const struct ls_pingroup * const ls_spi2_func_groups[] = {
+	&ls_spi2_sck_group,
+	&ls_spi2_mosi_group,
+	&ls_spi2_miso_group,
+	&ls_spi2_cs0_group
 };
-static const char * const ls_sgpm1_func_groups[] = {
-	"sgpm1_ck", "sgpm1_ld", "sgpm1_ldr", "sgpm1_o", "sgpm1_i",
+static const struct ls_pingroup * const ls_vga_func_groups[] = {
+	&ls_vga_hs_group,
+	&ls_vga_vs_group
 };
-static const char * const ls_espi0_func_groups[] = {
-	"espi0_ck", "espi0_cs", "espi0_d0", "espi0_d1",
-	"espi0_d2", "espi0_d3", "espi0_rst", "espi0_alt",
+static const struct ls_pingroup * const ls_sgpm0_func_groups[] = {
+	&ls_sgpm0_ck_group,
+	&ls_sgpm0_ld_group,
+	&ls_sgpm0_ldr_group,
+	&ls_sgpm0_o_group,
+	&ls_sgpm0_i_group
 };
-static const char * const ls_rgmii1_func_groups[] = {
-	"rgmii1_rxck", "rgmii1_rxctl",
-	"rgmii1_rxd0", "rgmii1_rxd1", "rgmii1_rxd2", "rgmii1_rxd3",
-	"rgmii1_txck", "rgmii1_txctl",
-	"rgmii1_txd0", "rgmii1_txd1", "rgmii1_txd2", "rgmii1_txd3",
-	"mdc1", "mdio1",
+static const struct ls_pingroup * const ls_sgpm1_func_groups[] = {
+	&ls_sgpm1_ck_group,
+	&ls_sgpm1_ld_group,
+	&ls_sgpm1_ldr_group,
+	&ls_sgpm1_o_group,
+	&ls_sgpm1_i_group
 };
-static const char * const ls_sd0_func_groups[] = {
-	"sd0_cmd", "sd0_clk", "sd0_dat0", "sd0_dat1",
-	"sd0_dat2", "sd0_dat3", "sd0_cdn",
+static const struct ls_pingroup * const ls_espi0_func_groups[] = {
+	&ls_espi0_ck_group,
+	&ls_espi0_cs_group,
+	&ls_espi0_d0_group,
+	&ls_espi0_d1_group,
+	&ls_espi0_d2_group,
+	&ls_espi0_d3_group,
+	&ls_espi0_rst_group,
+	&ls_espi0_alt_group
 };
-static const char * const ls_wdtrst0_func_groups[] = { "wdtrst0" };
-static const char * const ls_wdtrst1_func_groups[] = { "wdtrst1" };
-static const char * const ls_wdtrst2_func_groups[] = { "wdtrst2" };
-static const char * const ls_wdtrst3_func_groups[] = { "wdtrst3" };
-static const char * const ls_wdtrst4_func_groups[] = { "wdtrst4" };
-static const char * const ls_wdtrst5_func_groups[] = { "wdtrst5" };
-static const char * const ls_wdtrst6_func_groups[] = { "wdtrst6" };
-static const char * const ls_wdtrst7_func_groups[] = { "wdtrst7" };
-static const char * const ls_sgpio_mon0_func_groups[] = {
-	"sgpio_mon0",
+static const struct ls_pingroup * const ls_rgmii1_func_groups[] = {
+	&ls_rgmii1_rxck_group,
+	&ls_rgmii1_rxctl_group,
+	&ls_rgmii1_rxd0_group,
+	&ls_rgmii1_rxd1_group,
+	&ls_rgmii1_rxd2_group,
+	&ls_rgmii1_rxd3_group,
+	&ls_rgmii1_txck_group,
+	&ls_rgmii1_txctl_group,
+	&ls_rgmii1_txd0_group,
+	&ls_rgmii1_txd1_group,
+	&ls_rgmii1_txd2_group,
+	&ls_rgmii1_txd3_group,
+	&ls_mdc1_group,
+	&ls_mdio1_group
 };
-static const char * const ls_sgpio_mon1_func_groups[] = {
-	"sgpio_mon1",
+static const struct ls_pingroup * const ls_sd0_func_groups[] = {
+	&ls_sd0_cmd_group,
+	&ls_sd0_clk_group,
+	&ls_sd0_dat0_group,
+	&ls_sd0_dat1_group,
+	&ls_sd0_dat2_group,
+	&ls_sd0_dat3_group,
+	&ls_sd0_cdn_group
 };
-static const char * const ls_rmii1_func_groups[] = {
-	"rmii1_ref_clk", "rmii1_rxd0", "rmii1_rxd1", "rmii1_crs_dv",
-	"rmii1_txen", "rmii1_txd0", "rmii1_txd1",
+static const struct ls_pingroup * const ls_wdtrst0_func_groups[] = {
+	&ls_wdtrst0_group
 };
-static const char * const ls_rgmii0_func_groups[] = {
-	"rgmii0_rxck", "rgmii0_rxctl",
-	"rgmii0_rxd0", "rgmii0_rxd1", "rgmii0_rxd2", "rgmii0_rxd3",
-	"rgmii0_txck", "rgmii0_txctl",
-	"rgmii0_txd0", "rgmii0_txd1", "rgmii0_txd2", "rgmii0_txd3",
-	"mdc0", "mdio0",
+static const struct ls_pingroup * const ls_wdtrst1_func_groups[] = {
+	&ls_wdtrst1_group
 };
-static const char * const ls_mdio2_func_groups[] = {
-	"mdc2", "mdio2",
+static const struct ls_pingroup * const ls_wdtrst2_func_groups[] = {
+	&ls_wdtrst2_group
 };
-static const char * const ls_emmc_func_groups[] = {
-	"emmc_clk", "emmc_cmd",
-	"emmc_dat0", "emmc_dat1", "emmc_dat2", "emmc_dat3",
-	"emmc_dat4", "emmc_dat5", "emmc_dat6", "emmc_dat7",
-	"emmc_cdn", "emmc_rst_n",
+static const struct ls_pingroup * const ls_wdtrst3_func_groups[] = {
+	&ls_wdtrst3_group
 };
-
-static const char * const ls_uart_func_groups[] = {
-	"pad_uart0-rx",		"pad_uart0-tx",
-	"pad_uart1-rx",		"pad_uart1-tx",
-	"pad_uart2-rx",		"pad_uart2-tx",
-	"pad_uart30-rx",	"pad_uart30-tx",
-	"pad_uart4-rx",		"pad_uart4-tx",
-	"pad_uart5-rx",		"pad_uart5-tx",
-	"pad_uart6-rx",		"pad_uart6-tx",
-	"pad_uart7-rx",		"pad_uart7-tx",
-	"pad_uart8-rx",		"pad_uart8-tx",
-	"pad_uart9-rx",		"pad_uart9-tx",
-	"pad_uart10-rx",	"pad_uart10-tx",
-	"pad_uart11-rx",	"pad_uart11-tx",
-	"pad_uart12-rx",	"pad_uart12-tx",
-	"pad_uart31-rx",	"pad_uart31-tx",
+static const struct ls_pingroup * const ls_wdtrst4_func_groups[] = {
+	&ls_wdtrst4_group
 };
-
-#define LS_UART_FUNC(_ip)						\
-	{								\
-		.name = "ip_uart" #_ip,					\
-		.groups = ls_uart_func_groups,				\
-		.ngroups = ARRAY_SIZE(ls_uart_func_groups),		\
-		.ip = _ip,						\
-	}
+static const struct ls_pingroup * const ls_wdtrst5_func_groups[] = {
+	&ls_wdtrst5_group
+};
+static const struct ls_pingroup * const ls_wdtrst6_func_groups[] = {
+	&ls_wdtrst6_group
+};
+static const struct ls_pingroup * const ls_wdtrst7_func_groups[] = {
+	&ls_wdtrst7_group
+};
+static const struct ls_pingroup * const ls_sgpio_mon0_func_groups[] = {
+	&ls_sgpio_mon0_group
+};
+static const struct ls_pingroup * const ls_sgpio_mon1_func_groups[] = {
+	&ls_sgpio_mon1_group
+};
+static const struct ls_pingroup * const ls_rmii1_func_groups[] = {
+	&ls_rmii1_ref_clk_group,
+	&ls_rmii1_rxd0_group,
+	&ls_rmii1_rxd1_group,
+	&ls_rmii1_crs_dv_group,
+	&ls_rmii1_txen_group,
+	&ls_rmii1_txd0_group,
+	&ls_rmii1_txd1_group
+};
+static const struct ls_pingroup * const ls_rgmii0_func_groups[] = {
+	&ls_rgmii0_rxck_group,
+	&ls_rgmii0_rxctl_group,
+	&ls_rgmii0_rxd0_group,
+	&ls_rgmii0_rxd1_group,
+	&ls_rgmii0_rxd2_group,
+	&ls_rgmii0_rxd3_group,
+	&ls_rgmii0_txck_group,
+	&ls_rgmii0_txctl_group,
+	&ls_rgmii0_txd0_group,
+	&ls_rgmii0_txd1_group,
+	&ls_rgmii0_txd2_group,
+	&ls_rgmii0_txd3_group,
+	&ls_mdc0_group,
+	&ls_mdio0_group
+};
+static const struct ls_pingroup * const ls_mdio2_func_groups[] = {
+	&ls_mdc2_group,
+	&ls_mdio2_group
+};
+static const struct ls_pingroup * const ls_emmc_func_groups[] = {
+	&ls_emmc_clk_group,
+	&ls_emmc_cmd_group,
+	&ls_emmc_dat0_group,
+	&ls_emmc_dat1_group,
+	&ls_emmc_dat2_group,
+	&ls_emmc_dat3_group,
+	&ls_emmc_dat4_group,
+	&ls_emmc_dat5_group,
+	&ls_emmc_dat6_group,
+	&ls_emmc_dat7_group,
+	&ls_emmc_cdn_group,
+	&ls_emmc_rst_n_group
+};
 
 #define LS_PWM_TACH_FUNC(_name)						\
 	{								\
@@ -1762,88 +1465,170 @@ static const char * const ls_uart_func_groups[] = {
 		.ip = -1,						\
 	}
 
-static const char * const ls_peci_func_groups[] = { "peci" };
+static const struct ls_pingroup * const ls_peci_func_groups[] = {
+	&ls_peci_group
+};
 
-static const char * const ls_i3c_hv0_func_groups[] = {
-	"i3c_hv0_scl", "i3c_hv0_sda",
+static const struct ls_pingroup * const ls_i3c_hv0_func_groups[] = {
+	&ls_i3c_hv0_scl_group,
+	&ls_i3c_hv0_sda_group
 };
-static const char * const ls_i3c_hv1_func_groups[] = {
-	"i3c_hv1_scl", "i3c_hv1_sda",
+static const struct ls_pingroup * const ls_i3c_hv1_func_groups[] = {
+	&ls_i3c_hv1_scl_group,
+	&ls_i3c_hv1_sda_group
 };
-static const char * const ls_i3c_hv2_func_groups[] = {
-	"i3c_hv2_scl", "i3c_hv2_sda",
+static const struct ls_pingroup * const ls_i3c_hv2_func_groups[] = {
+	&ls_i3c_hv2_scl_group,
+	&ls_i3c_hv2_sda_group
 };
-static const char * const ls_i3c_hv3_func_groups[] = {
-	"i3c_hv3_scl", "i3c_hv3_sda",
+static const struct ls_pingroup * const ls_i3c_hv3_func_groups[] = {
+	&ls_i3c_hv3_scl_group,
+	&ls_i3c_hv3_sda_group
 };
-static const char * const ls_i3c4_func_groups[] = {
-	"i3c4_scl", "i3c4_sda",
+static const struct ls_pingroup * const ls_i3c4_func_groups[] = {
+	&ls_i3c4_scl_group,
+	&ls_i3c4_sda_group
 };
-static const char * const ls_i3c5_func_groups[] = {
-	"i3c5_scl", "i3c5_sda",
+static const struct ls_pingroup * const ls_i3c5_func_groups[] = {
+	&ls_i3c5_scl_group,
+	&ls_i3c5_sda_group
 };
-static const char * const ls_i3c6_func_groups[] = {
-	"i3c6_scl", "i3c6_sda",
+static const struct ls_pingroup * const ls_i3c6_func_groups[] = {
+	&ls_i3c6_scl_group,
+	&ls_i3c6_sda_group
 };
-static const char * const ls_i3c7_func_groups[] = {
-	"i3c7_scl", "i3c7_sda",
+static const struct ls_pingroup * const ls_i3c7_func_groups[] = {
+	&ls_i3c7_scl_group,
+	&ls_i3c7_sda_group
 };
-static const char * const ls_i3c8_func_groups[] = {
-	"i3c8_scl", "i3c8_sda",
+static const struct ls_pingroup * const ls_i3c8_func_groups[] = {
+	&ls_i3c8_scl_group,
+	&ls_i3c8_sda_group
 };
-static const char * const ls_i3c9_func_groups[] = {
-	"i3c9_scl", "i3c9_sda",
+static const struct ls_pingroup * const ls_i3c9_func_groups[] = {
+	&ls_i3c9_scl_group,
+	&ls_i3c9_sda_group
 };
-static const char * const ls_i3c10_func_groups[] = {
-	"i3c10_scl", "i3c10_sda",
+static const struct ls_pingroup * const ls_i3c10_func_groups[] = {
+	&ls_i3c10_scl_group,
+	&ls_i3c10_sda_group
 };
-static const char * const ls_i3c11_func_groups[] = {
-	"i3c11_scl", "i3c11_sda",
+static const struct ls_pingroup * const ls_i3c11_func_groups[] = {
+	&ls_i3c11_scl_group,
+	&ls_i3c11_sda_group
 };
-static const char * const ls_i3c12_func_groups[] = {
-	"i3c12_scl", "i3c12_sda",
+static const struct ls_pingroup * const ls_i3c12_func_groups[] = {
+	&ls_i3c12_scl_group,
+	&ls_i3c12_sda_group
 };
-static const char * const ls_i3c13_func_groups[] = {
-	"i3c13_scl", "i3c13_sda",
+static const struct ls_pingroup * const ls_i3c13_func_groups[] = {
+	&ls_i3c13_scl_group,
+	&ls_i3c13_sda_group
 };
-static const char * const ls_i3c14_func_groups[] = {
-	"i3c14_scl", "i3c14_sda",
+static const struct ls_pingroup * const ls_i3c14_func_groups[] = {
+	&ls_i3c14_scl_group,
+	&ls_i3c14_sda_group
 };
-static const char * const ls_i3c15_func_groups[] = {
-	"i3c15_scl", "i3c15_sda",
+static const struct ls_pingroup * const ls_i3c15_func_groups[] = {
+	&ls_i3c15_scl_group,
+	&ls_i3c15_sda_group
 };
-static const char * const ls_pwm0_func_groups[] = { "pwm0" };
-static const char * const ls_pwm1_func_groups[] = { "pwm1" };
-static const char * const ls_pwm2_func_groups[] = { "pwm2" };
-static const char * const ls_pwm3_func_groups[] = { "pwm3" };
-static const char * const ls_pwm4_func_groups[] = { "pwm4" };
-static const char * const ls_pwm5_func_groups[] = { "pwm5" };
-static const char * const ls_pwm6_func_groups[] = { "pwm6" };
-static const char * const ls_pwm7_func_groups[] = { "pwm7" };
-static const char * const ls_pwm8_func_groups[] = { "pwm8" };
-static const char * const ls_pwm9_func_groups[] = { "pwm9" };
-static const char * const ls_pwm10_func_groups[] = { "pwm10" };
-static const char * const ls_pwm11_func_groups[] = { "pwm11" };
-static const char * const ls_pwm12_func_groups[] = { "pwm12" };
-static const char * const ls_pwm13_func_groups[] = { "pwm13" };
-static const char * const ls_pwm14_func_groups[] = { "pwm14" };
-static const char * const ls_pwm15_func_groups[] = { "pwm15" };
-static const char * const ls_tach0_func_groups[] = { "tach0" };
-static const char * const ls_tach1_func_groups[] = { "tach1" };
-static const char * const ls_tach2_func_groups[] = { "tach2" };
-static const char * const ls_tach3_func_groups[] = { "tach3" };
-static const char * const ls_tach4_func_groups[] = { "tach4" };
-static const char * const ls_tach5_func_groups[] = { "tach5" };
-static const char * const ls_tach6_func_groups[] = { "tach6" };
-static const char * const ls_tach7_func_groups[] = { "tach7" };
-static const char * const ls_tach8_func_groups[] = { "tach8" };
-static const char * const ls_tach9_func_groups[] = { "tach9" };
-static const char * const ls_tach10_func_groups[] = { "tach10" };
-static const char * const ls_tach11_func_groups[] = { "tach11" };
-static const char * const ls_tach12_func_groups[] = { "tach12" };
-static const char * const ls_tach13_func_groups[] = { "tach13" };
-static const char * const ls_tach14_func_groups[] = { "tach14" };
-static const char * const ls_tach15_func_groups[] = { "tach15" };
+static const struct ls_pingroup * const ls_pwm0_func_groups[] = {
+	&ls_pwm0_group
+};
+static const struct ls_pingroup * const ls_pwm1_func_groups[] = {
+	&ls_pwm1_group
+};
+static const struct ls_pingroup * const ls_pwm2_func_groups[] = {
+	&ls_pwm2_group
+};
+static const struct ls_pingroup * const ls_pwm3_func_groups[] = {
+	&ls_pwm3_group
+};
+static const struct ls_pingroup * const ls_pwm4_func_groups[] = {
+	&ls_pwm4_group
+};
+static const struct ls_pingroup * const ls_pwm5_func_groups[] = {
+	&ls_pwm5_group
+};
+static const struct ls_pingroup * const ls_pwm6_func_groups[] = {
+	&ls_pwm6_group
+};
+static const struct ls_pingroup * const ls_pwm7_func_groups[] = {
+	&ls_pwm7_group
+};
+static const struct ls_pingroup * const ls_pwm8_func_groups[] = {
+	&ls_pwm8_group
+};
+static const struct ls_pingroup * const ls_pwm9_func_groups[] = {
+	&ls_pwm9_group
+};
+static const struct ls_pingroup * const ls_pwm10_func_groups[] = {
+	&ls_pwm10_group
+};
+static const struct ls_pingroup * const ls_pwm11_func_groups[] = {
+	&ls_pwm11_group
+};
+static const struct ls_pingroup * const ls_pwm12_func_groups[] = {
+	&ls_pwm12_group
+};
+static const struct ls_pingroup * const ls_pwm13_func_groups[] = {
+	&ls_pwm13_group
+};
+static const struct ls_pingroup * const ls_pwm14_func_groups[] = {
+	&ls_pwm14_group
+};
+static const struct ls_pingroup * const ls_pwm15_func_groups[] = {
+	&ls_pwm15_group
+};
+static const struct ls_pingroup * const ls_tach0_func_groups[] = {
+	&ls_tach0_group
+};
+static const struct ls_pingroup * const ls_tach1_func_groups[] = {
+	&ls_tach1_group
+};
+static const struct ls_pingroup * const ls_tach2_func_groups[] = {
+	&ls_tach2_group
+};
+static const struct ls_pingroup * const ls_tach3_func_groups[] = {
+	&ls_tach3_group
+};
+static const struct ls_pingroup * const ls_tach4_func_groups[] = {
+	&ls_tach4_group
+};
+static const struct ls_pingroup * const ls_tach5_func_groups[] = {
+	&ls_tach5_group
+};
+static const struct ls_pingroup * const ls_tach6_func_groups[] = {
+	&ls_tach6_group
+};
+static const struct ls_pingroup * const ls_tach7_func_groups[] = {
+	&ls_tach7_group
+};
+static const struct ls_pingroup * const ls_tach8_func_groups[] = {
+	&ls_tach8_group
+};
+static const struct ls_pingroup * const ls_tach9_func_groups[] = {
+	&ls_tach9_group
+};
+static const struct ls_pingroup * const ls_tach10_func_groups[] = {
+	&ls_tach10_group
+};
+static const struct ls_pingroup * const ls_tach11_func_groups[] = {
+	&ls_tach11_group
+};
+static const struct ls_pingroup * const ls_tach12_func_groups[] = {
+	&ls_tach12_group
+};
+static const struct ls_pingroup * const ls_tach13_func_groups[] = {
+	&ls_tach13_group
+};
+static const struct ls_pingroup * const ls_tach14_func_groups[] = {
+	&ls_tach14_group
+};
+static const struct ls_pingroup * const ls_tach15_func_groups[] = {
+	&ls_tach15_group
+};
 
 static const struct ls_pin_function ls_functions[] = {
 	{
@@ -1869,66 +1654,99 @@ static const struct ls_pin_function ls_functions[] = {
 		.groups = ls_i2c0_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c0_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 0,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "i2c1",
 		.groups = ls_i2c1_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c1_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 1,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "i2c2",
 		.groups = ls_i2c2_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c2_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 2,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "i2c3",
 		.groups = ls_i2c3_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c3_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 3,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "i2c4",
 		.groups = ls_i2c4_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c4_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 4,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "i2c5",
 		.groups = ls_i2c5_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c5_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 5,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "i2c6",
 		.groups = ls_i2c6_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c6_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 6,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "i2c7",
 		.groups = ls_i2c7_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c7_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 7,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "i2c8",
 		.groups = ls_i2c8_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c8_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 8,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "i2c9",
 		.groups = ls_i2c9_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c9_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 9,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "i2c10",
 		.groups = ls_i2c10_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c10_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 10,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "can0",
@@ -1941,30 +1759,45 @@ static const struct ls_pin_function ls_functions[] = {
 		.groups = ls_i2c11_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c11_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 11,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "i2c12",
 		.groups = ls_i2c12_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c12_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 12,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "i2c13",
 		.groups = ls_i2c13_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c13_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 13,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "i2c14",
 		.groups = ls_i2c14_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c14_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 14,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "i2c15",
 		.groups = ls_i2c15_func_groups,
 		.ngroups = ARRAY_SIZE(ls_i2c15_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_I2C,
+		.i2c_bus = 15,
+		.apply = ls2010_i2c_apply,
 	},
 	{
 		.name = "spi0",
@@ -1982,12 +1815,6 @@ static const struct ls_pin_function ls_functions[] = {
 		.name = "spi2",
 		.groups = ls_spi2_func_groups,
 		.ngroups = ARRAY_SIZE(ls_spi2_func_groups),
-		.ip = -1,
-	},
-	{
-		.name = "FWSPI",
-		.groups = ls_fwspi_func_groups,
-		.ngroups = ARRAY_SIZE(ls_fwspi_func_groups),
 		.ip = -1,
 	},
 	{
@@ -2031,6 +1858,8 @@ static const struct ls_pin_function ls_functions[] = {
 		.groups = ls_rgmii0_func_groups,
 		.ngroups = ARRAY_SIZE(ls_rgmii0_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_RGMII0,
+		.apply = ls2010_rgmii0_apply,
 	},
 	{
 		.name = "mdio2",
@@ -2109,24 +1938,10 @@ static const struct ls_pin_function ls_functions[] = {
 		.groups = ls_emmc_func_groups,
 		.ngroups = ARRAY_SIZE(ls_emmc_func_groups),
 		.ip = -1,
+		.flags = LS_FUNC_FLAG_EMMC,
+		.apply = ls2010_emmc_apply,
 	},
 
-	LS_UART_FUNC(0),
-	LS_UART_FUNC(1),
-	LS_UART_FUNC(2),
-	LS_UART_FUNC(3),
-	LS_UART_FUNC(4),
-	LS_UART_FUNC(5),
-	LS_UART_FUNC(6),
-	LS_UART_FUNC(7),
-	LS_UART_FUNC(8),
-	LS_UART_FUNC(9),
-	LS_UART_FUNC(10),
-	LS_UART_FUNC(11),
-	LS_UART_FUNC(12),
-	LS_UART_FUNC(13),
-	LS_UART_FUNC(14),
-	LS_UART_FUNC(15),
 	{
 		.name = "peci",
 		.groups = ls_peci_func_groups,
@@ -2263,132 +2078,157 @@ static const struct ls_pin_function ls_functions[] = {
 	LS_PWM_TACH_FUNC(tach15),
 };
 
-struct ls2010_reg_write {
-	u32 base;
-	u32 offset;
+static int ls2010_emmc_apply(struct udevice *dev, const struct ls_pingroup *grp,
+			     const struct ls_pin_function *fn)
+{
+	struct ls2010_pinctrl_priv *priv = dev_get_priv(dev);
+	int b;
+	int ret;
+
+	if (!(fn->flags & LS_FUNC_FLAG_EMMC))
+		return -EINVAL;
+
+	ret = regmap_update_bits(priv->ana, LS_ANA_GPYZEEFF_IE,
+				 LS_ANA_GPYZEEFF_IE_MASK,
+				 LS_ANA_GPYZEEFF_IE_MASK);
+	if (ret)
+		return ret;
+	ret = regmap_update_bits(priv->ana, LS_ANA_GPYZEEFF_PU,
+				 LS_ANA_GPYZEEFF_PU_MASK,
+				 LS_ANA_GPYZEEFF_PU_MASK);
+	if (ret)
+		return ret;
+	ret = regmap_update_bits(priv->ana, LS_ANA_GPYZEEFF_PD,
+				 LS_ANA_GPYZEEFF_PD_MASK,
+				 LS_ANA_GPYZEEFF_PD_MASK);
+	if (ret)
+		return ret;
+
+	for (b = 0; b < 3; b++) {
+		ret = regmap_update_bits(priv->ana, LS_DS_REG(b, 6),
+					 LS_ANA_GPYZEEFF_DS_MASK,
+					 LS_ANA_GPYZEEFF_DS_MASK);
+		if (ret)
+			return ret;
+	}
+
+	ret = regmap_update_bits(priv->ana, LS_ANA_GPYZEEFF_SLEW,
+				 LS_ANA_GPYZEEFF_DS_MASK,
+				 LS_ANA_GPYZEEFF_DS_MASK);
+	if (ret)
+		return ret;
+	return regmap_update_bits(priv->ana, LS_ANA_GPYZEEFF_SCHMITT,
+				  LS_ANA_GPYZEEFF_DS_MASK, 0);
+}
+
+static int ls2010_rgmii0_apply(struct udevice *dev, const struct ls_pingroup *grp,
+			       const struct ls_pin_function *fn)
+{
+	struct ls2010_pinctrl_priv *priv = dev_get_priv(dev);
+	int b;
+	int ret;
+
+	if (!(fn->flags & LS_FUNC_FLAG_RGMII0))
+		return -EINVAL;
+
+	ret = regmap_update_bits(priv->ana, 0xfc, 0x003fc000, 0);
+	if (ret)
+		return ret;
+	for (b = 0; b < 4; b++) {
+		ret = regmap_update_bits(priv->ana, LS_DS_REG(b, 4),
+					 0x003fff00, 0x003fff00);
+		if (ret)
+			return ret;
+	}
+	return 0;
+}
+
+static int ls2010_i2c_apply(struct udevice *dev, const struct ls_pingroup *grp,
+			    const struct ls_pin_function *fn)
+{
+	struct ls2010_pinctrl_priv *priv = dev_get_priv(dev);
 	u32 mask;
-	u32 value;
-};
+	int bus = fn->i2c_bus;
+	int ret;
 
-static const struct ls2010_reg_write fwspi_init_seq[] = {
+	if (!(fn->flags & LS_FUNC_FLAG_I2C) || bus > 15)
+		return -EINVAL;
 
-	{ CPU1_SYS_BASE, LS_CPU1_CLK_EN, 0x00000001, 0x1 },
+	if (grp->i2c_mux_bit != 0xff) {
+		mask = BIT(grp->i2c_mux_bit);
+		ret = regmap_update_bits(priv->ana, LS_ANA_I2C_MUX_SEL, mask,
+					 grp->i2c_mux_val ? mask : 0);
+		if (ret)
+			return ret;
+	}
 
-	{ CPU0_SYS_BASE, LS_CPU0_AHB_GATE, 0x00004003, 0x4003 },
-	{ CPU0_SYS_BASE, LS_CPU0_AXI_GATE, 0x00400000, 0x400000 },
+	if (bus <= 11) {
+		mask = 3u << (2 * bus + 8);
+		ret = regmap_update_bits(priv->ana, LS_ANA_PAD_IE_5, mask, mask);
+	} else {
+		mask = 3u << (2 * (bus - 12));
+		ret = regmap_update_bits(priv->ana, LS_ANA_PAD_IE_2, mask, mask);
+	}
+	if (ret)
+		return ret;
 
-	{ CPU1_SYS_BASE, LS_CPU1_SSI_CLK_CG0, 0x00000001, 0x1 },
+	mask = BIT(bus);
+	return regmap_update_bits(priv->ana, LS_ANA_I2C_MUX_SEL, mask, mask);
+}
 
-	{ CPU1_SYS_BASE, LS_CPU1_SOFT_RST_N_REG0_CLR, 0x00000040, 0x40 },
-	{ CPU1_SYS_BASE, LS_CPU1_SOFT_RST_N_REG0, 0x00000040, 0x40 },
+static int ls2010_jtag_apply(struct udevice *dev, const struct ls_pingroup *grp,
+			     const struct ls_pin_function *fn)
+{
+	struct ls2010_pinctrl_priv *priv = dev_get_priv(dev);
+	int ret;
 
-	{ CPU0_SYS_BASE, LS_CPU0_AHB_TOP_RST_N_CLR, 0x00000008, 0x8 },
-	{ CPU0_SYS_BASE, LS_CPU0_AHB_TOP_RST_N, 0x00000008, 0x8 },
-	{ CPU0_SYS_BASE, LS_CPU0_PLL_TOP_RST_N_CLR, 0x00000020, 0x20 },
-	{ CPU0_SYS_BASE, LS_CPU0_PLL_TOP_RST_N, 0x00000020, 0x20 },
-
-	{ CPU1_SYS_BASE, LS_CPU1_SOFT_FWSPI_SS_IN_N, 0x00000001, 0x1 },
-	{ CPU1_SYS_BASE, LS_CPU1_SOFT_FWSPI_OSCLK_INV, 0x00000001, 0x0 },
-
-	{ ANA_CPU_SYS_BASE, LS_ANA_FUNC1_AABBCCDD_EN, 0x00003F00, 0x00003F00 },
-	{ ANA_CPU_SYS_BASE, LS_ANA_SPI_CLK_CFG, 0x000000C0, 0xC0 },
-
-	{ ANA_CPU_SYS_BASE, LS_ANA_PAD_IE_7, 0x00003000, 0x00003000 },
-	{ ANA_CPU_SYS_BASE, LS_ANA_PAD_IE_5, 0x000000C0, 0x000000C0 },
-};
+	if (grp->flags & LS_GROUP_FLAG_JTAG_MJTAG) {
+		ret = regmap_update_bits(priv->ana, LS_FUNC2_JTAGMS_EN,
+					 LS_JTAGMS_MASK, LS_JTAGMS_MASK);
+		if (ret)
+			return ret;
+		return regmap_update_bits(priv->ana, LS_FUNC1_JTAGMS_EN,
+					  LS_JTAGMS_MASK, 0);
+	}
+	if (grp->flags & LS_GROUP_FLAG_JTAG_GPIO) {
+		ret = regmap_update_bits(priv->ana, LS_FUNC1_JTAGMS_EN,
+					 LS_JTAGMS_MASK, LS_JTAGMS_MASK);
+		if (ret)
+			return ret;
+		return regmap_update_bits(priv->ana, LS_FUNC2_JTAGMS_EN,
+					  LS_JTAGMS_MASK, 0);
+	}
+	return 0;
+}
 
 static int ls2010_apply_pin_mux(struct ls2010_pinctrl_priv *priv,
 				const struct ls_pin_data *pd)
 {
 	int n;
+	int ret;
 
 	if (pd->func < 1 || pd->func > 5)
 		return -EINVAL;
-
 	if (pd->reg_idx == 8)
 		return -EINVAL;
 
 	for (n = 1; n <= 5; n++) {
 		u32 off = LS_FUNC_REG(n, pd->reg_idx);
-		u32 val = readl(priv->base + off);
+		u32 mask = BIT(pd->bit);
+		u32 val = n == pd->func ? mask : 0;
 
-		if (n == pd->func)
-			val |= BIT(pd->bit);
-		else
-			val &= ~BIT(pd->bit);
-		writel(val, priv->base + off);
+		ret = regmap_update_bits(priv->ana, off, mask, val);
+		if (ret)
+			return ret;
 	}
 	if (pd->ie_reg) {
-		u32 val = readl(priv->base + pd->ie_reg);
+		u32 mask = BIT(pd->ie_bit);
 
-		writel(val | BIT(pd->ie_bit), priv->base + pd->ie_reg);
+		ret = regmap_update_bits(priv->ana, pd->ie_reg, mask, mask);
+		if (ret)
+			return ret;
 	}
 	return 0;
-}
-
-static void ls2010_emmc_bias_apply(struct ls2010_pinctrl_priv *priv)
-{
-	u32 reg;
-	int b;
-
-	reg = readl(priv->base + LS_ANA_GPYZEEFF_IE);
-	reg |= LS_ANA_GPYZEEFF_IE_MASK;
-	writel(reg, priv->base + LS_ANA_GPYZEEFF_IE);
-
-	reg = readl(priv->base + LS_ANA_GPYZEEFF_PU);
-	reg |= LS_ANA_GPYZEEFF_PU_MASK;
-	writel(reg, priv->base + LS_ANA_GPYZEEFF_PU);
-
-	reg = readl(priv->base + LS_ANA_GPYZEEFF_PD);
-	reg |= LS_ANA_GPYZEEFF_PD_MASK;
-	writel(reg, priv->base + LS_ANA_GPYZEEFF_PD);
-
-	for (b = 0; b < 3; b++) {
-		reg = readl(priv->base + LS_DS_REG(b, 6));
-		reg |= LS_ANA_GPYZEEFF_DS_MASK;
-		writel(reg, priv->base + LS_DS_REG(b, 6));
-	}
-
-	reg = readl(priv->base + LS_ANA_GPYZEEFF_SLEW);
-	reg |= LS_ANA_GPYZEEFF_DS_MASK;
-	writel(reg, priv->base + LS_ANA_GPYZEEFF_SLEW);
-
-	reg = readl(priv->base + LS_ANA_GPYZEEFF_SCHMITT);
-	reg &= ~LS_ANA_GPYZEEFF_DS_MASK;
-	writel(reg, priv->base + LS_ANA_GPYZEEFF_SCHMITT);
-}
-
-static void ls2010_fwspi_exec(struct ls2010_pinctrl_priv *priv)
-{
-	const struct ls2010_reg_write *rw;
-	void __iomem *base;
-	int i;
-
-	for (i = 0; i < ARRAY_SIZE(fwspi_init_seq); i++) {
-		rw = &fwspi_init_seq[i];
-
-		switch (rw->base) {
-		case ANA_CPU_SYS_BASE:
-			base = priv->base;
-			break;
-		case CPU1_SYS_BASE:
-			base = priv->cpu1_sys_base;
-			break;
-		case CPU0_SYS_BASE:
-			base = priv->cpu0_sys_base;
-			break;
-		default:
-			debug("FWSPI: unknown base 0x%x\n", rw->base);
-			continue;
-		}
-
-		{
-			u32 v = readl(base + rw->offset);
-
-			v = (v & ~rw->mask) | (rw->value & rw->mask);
-			writel(v, base + rw->offset);
-		}
-	}
 }
 
 static int ls2010_get_groups_count(struct udevice *dev)
@@ -2425,6 +2265,8 @@ static int ls2010_pinmux_group_set(struct udevice *dev,
 	const struct ls_pingroup *grp;
 	const struct ls_pin_function *fn;
 	unsigned int i;
+	bool owned = false;
+	int ret;
 
 	if (group_selector >= ARRAY_SIZE(ls_pingroups))
 		return -EINVAL;
@@ -2434,110 +2276,42 @@ static int ls2010_pinmux_group_set(struct udevice *dev,
 	grp = ls_pingroups[group_selector];
 	fn = &ls_functions[func_selector];
 
-	debug("LS2010 pinctrl: pinmux_group_set group=%s func=%s\n",
-	      grp->name, fn->name);
-
-	{
-		bool owned = false;
-
-		for (i = 0; i < fn->ngroups; i++) {
-			if (!strcmp(fn->groups[i], grp->name)) {
-				owned = true;
-				break;
-			}
-		}
-		if (!owned) {
-			debug("LS2010 pinctrl: group %s not owned by func %s\n",
-			      grp->name, fn->name);
-			return -EINVAL;
+	for (i = 0; i < fn->ngroups; i++) {
+		if (fn->groups[i] == grp) {
+			owned = true;
+			break;
 		}
 	}
-
-	if (grp->dir != LS_UART_DIR_NONE)
-		return 0;
-
-	if (!strcmp(grp->name, "FWSPI")) {
-		ls2010_fwspi_exec(priv);
-		return 0;
+	if (!owned) {
+		dev_dbg(dev, "group %s not owned by func %s\n",
+			grp->name, fn->name);
+		return -EINVAL;
 	}
 
-	if (!strcmp(grp->name, "jtagms_mjtag")) {
-		writel(LS_JTAGMS_MASK, priv->base + LS_FUNC2_JTAGMS_EN);
-		writel(0, priv->base + LS_FUNC1_JTAGMS_EN);
-		return 0;
+	if (grp->apply) {
+		ret = grp->apply(dev, grp, fn);
+		if (ret)
+			return ret;
+		if (grp->flags & (LS_GROUP_FLAG_JTAG_GPIO |
+				  LS_GROUP_FLAG_JTAG_MJTAG |
+				  LS_GROUP_FLAG_JTAG_IDLE))
+			return 0;
 	}
-	if (!strcmp(grp->name, "jtagms_gpio")) {
-		writel(LS_JTAGMS_MASK, priv->base + LS_FUNC1_JTAGMS_EN);
-		writel(0, priv->base + LS_FUNC2_JTAGMS_EN);
-		return 0;
-	}
-	if (!strcmp(grp->name, "jtagms_idle"))
-		return 0;
 
 	for (i = 0; i < grp->nmux; i++) {
-		int rc = ls2010_apply_pin_mux(priv, &grp->mux[i]);
-
-		if (rc)
-			return rc;
+		ret = ls2010_apply_pin_mux(priv, &grp->mux[i]);
+		if (ret)
+			return ret;
 	}
 
-	if (!strcmp(fn->name, "emmc") && !priv->emmc_bias_done) {
-		ls2010_emmc_bias_apply(priv);
-		priv->emmc_bias_done = true;
-	}
-
-	if (!strcmp(fn->name, "rgmii0")) {
-		u32 val;
-		int b;
-
-		val = readl(priv->base + 0xfc);
-		writel(val & ~0x003fc000, priv->base + 0xfc);
-		for (b = 0; b < 4; b++) {
-			val = readl(priv->base + LS_DS_REG(b, 4));
-			writel(val | 0x003fff00, priv->base + LS_DS_REG(b, 4));
-		}
-	}
-	if (grp->i2c_mux_bit != 0xff) {
-		u32 val = readl(priv->base + 0x2c8);
-
-		if (grp->i2c_mux_val)
-			val |= BIT(grp->i2c_mux_bit);
-		else
-			val &= ~BIT(grp->i2c_mux_bit);
-		writel(val, priv->base + 0x2c8);
-	}
-
-	if (!strncmp(fn->name, "i2c", 3)) {
-		int bus = simple_strtoul(fn->name + 3, NULL, 10);
-		u32 ie_val;
-
-		if (bus <= 11) {
-
-			ie_val = readl(priv->base + LS_ANA_PAD_IE_5);
-			ie_val |= (3u << (2 * bus + 8));
-			writel(ie_val, priv->base + LS_ANA_PAD_IE_5);
-		} else {
-
-			ie_val = readl(priv->base + LS_ANA_PAD_IE_2);
-			ie_val |= (3u << (2 * (bus - 12)));
-			writel(ie_val, priv->base + LS_ANA_PAD_IE_2);
-		}
-
-		ie_val = readl(priv->base + LS_ANA_I2C_MUX_SEL);
-		ie_val |= BIT(bus);
-		writel(ie_val, priv->base + LS_ANA_I2C_MUX_SEL);
-	}
-
+	if (fn->apply)
+		return fn->apply(dev, grp, fn);
 	return 0;
 }
 
 static int ls2010_pinctrl_set_state(struct udevice *dev,
 				    struct udevice *config)
 {
-	struct ls2010_pinctrl_priv *priv = dev_get_priv(dev);
-
-	priv->emmc_bias_done = false;
-
 	return pinctrl_generic_set_state(dev, config);
 }
 
@@ -2545,48 +2319,22 @@ static int ls2010_pinctrl_probe(struct udevice *dev)
 {
 	struct ls2010_pinctrl_priv *priv = dev_get_priv(dev);
 
-	priv->base = map_physmem(ANA_CPU_SYS_BASE, 0x1000, MAP_NOCACHE);
-	if (!priv->base) {
-		debug("Failed to map ANA_CPU_SYS_BASE\n");
-		return -ENOMEM;
+	if (dev_read_addr_name(dev, "cpu1-sys") == FDT_ADDR_T_NONE ||
+	    dev_read_addr_name(dev, "cpu0-sys") == FDT_ADDR_T_NONE) {
+		dev_err(dev, "missing cpu sys regs\n");
+		return -EINVAL;
 	}
 
-	priv->cpu1_sys_base = map_physmem(CPU1_SYS_BASE, 0x1000, MAP_NOCACHE);
-	if (!priv->cpu1_sys_base) {
-		debug("Failed to map CPU1_SYS_BASE\n");
-		unmap_physmem(priv->base, MAP_NOCACHE);
-		return -ENOMEM;
+	priv->ana = syscon_regmap_lookup_by_phandle(dev, "linkedsemi,ana-sys");
+	if (IS_ERR(priv->ana)) {
+		int ret = PTR_ERR(priv->ana);
+
+		dev_err(dev, "failed to get ana syscon: %d\n", ret);
+		return ret;
 	}
 
-	priv->cpu0_sys_base = map_physmem(CPU0_SYS_BASE, 0x1000, MAP_NOCACHE);
-	if (!priv->cpu0_sys_base) {
-		debug("Failed to map CPU0_SYS_BASE\n");
-		unmap_physmem(priv->cpu1_sys_base, MAP_NOCACHE);
-		unmap_physmem(priv->base, MAP_NOCACHE);
-		return -ENOMEM;
-	}
-
-	debug("LS2010 pinctrl probed: ANA=%p CPU1=%p CPU0=%p\n",
-	      priv->base, priv->cpu1_sys_base, priv->cpu0_sys_base);
-	debug("  groups=%d functions=%d pins=%d\n",
-	      (int)ARRAY_SIZE(ls_pingroups),
-	      (int)ARRAY_SIZE(ls_functions),
-	      LS_NUM_PINS);
-
-	return 0;
-}
-
-static int ls2010_pinctrl_remove(struct udevice *dev)
-{
-	struct ls2010_pinctrl_priv *priv = dev_get_priv(dev);
-
-	if (priv->base)
-		unmap_physmem(priv->base, MAP_NOCACHE);
-	if (priv->cpu1_sys_base)
-		unmap_physmem(priv->cpu1_sys_base, MAP_NOCACHE);
-	if (priv->cpu0_sys_base)
-		unmap_physmem(priv->cpu0_sys_base, MAP_NOCACHE);
-
+	dev_dbg(dev, "probed: groups=%d functions=%d\n",
+		(int)ARRAY_SIZE(ls_pingroups), (int)ARRAY_SIZE(ls_functions));
 	return 0;
 }
 
@@ -2611,5 +2359,4 @@ U_BOOT_DRIVER(pinctrl_ls2010) = {
 	.ops		= &ls2010_pinctrl_ops,
 	.priv_auto	= sizeof(struct ls2010_pinctrl_priv),
 	.probe		= ls2010_pinctrl_probe,
-	.remove		= ls2010_pinctrl_remove,
 };

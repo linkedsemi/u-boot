@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/net/linkedsemi,ls2010-dwmac.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Linkedsemi LS2010 DWMAC Ethernet Controller
+
+maintainers:
+  - liuhangtao <htliu@linkedsemi.com>
+
+description: |
+  DWMAC glue for the LS2010 RGMII and SGMII Ethernet controllers.
+
+properties:
+  compatible:
+    enum:
+      - linkedsemi,ls2010-dwmac-rgmii
+      - linkedsemi,ls2010-dwmac-sgmii
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  interrupt-names:
+    items:
+      - const: macirq
+
+  pinctrl-names: true
+  pinctrl-0: true
+
+  phy-mode:
+    enum:
+      - rgmii
+      - sgmii
+
+  phy-handle: true
+
+  max-speed:
+    maxItems: 1
+
+  clocks:
+    minItems: 4
+    maxItems: 6
+
+  clock-names:
+    minItems: 4
+    maxItems: 6
+
+  resets:
+    minItems: 3
+    maxItems: 4
+
+  reset-names:
+    minItems: 3
+    maxItems: 4
+
+  linkedsemi,periph-sys:
+    $ref: /schemas/types.yaml#/definitions/phandle
+
+  linkedsemi,cpu1-sys:
+    $ref: /schemas/types.yaml#/definitions/phandle
+
+  linkedsemi,cpu0-sys:
+    $ref: /schemas/types.yaml#/definitions/phandle
+
+  linkedsemi,ana-sys:
+    $ref: /schemas/types.yaml#/definitions/phandle
+
+  linkedsemi,pcie2-phy-sys:
+    $ref: /schemas/types.yaml#/definitions/phandle
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - phy-mode
+  - phy-handle
+  - clocks
+  - clock-names
+  - resets
+  - reset-names
+
+additionalProperties: true
