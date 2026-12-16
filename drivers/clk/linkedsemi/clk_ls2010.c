@@ -1024,12 +1024,6 @@ static const struct {
 
 static bool pll_outputs_registered;
 
-static bool ls2010_is_fpga_platform(void)
-{
-	return !fdt_node_check_compatible(gd->fdt_blob, 0,
-					  "linkedsemi,ls2010-protium");
-}
-
 static void ls2010_register_pll_outputs(void)
 {
 	unsigned int i;
@@ -1099,17 +1093,6 @@ static int ls2010_register_clock(struct ls2010_clk_priv *priv,
 	struct clk *c;
 
 	global_id = ls2010_id_trans(priv->domain->domain_idx, info->id);
-
-	if (ls2010_is_fpga_platform() &&
-	    (info->gate_reg_offset || rmap->mux_width || rmap->div_width ||
-	     rmap->cg_off)) {
-
-		c = clk_register_fixed_rate(NULL, info->name, 0);
-		if (IS_ERR(c))
-			return PTR_ERR(c);
-		clk_dm(global_id, c);
-		return 0;
-	}
 
 	if (info->gate_reg_offset) {
 		c = clk_register_gate(NULL, name, info->parent_name,
@@ -1268,10 +1251,6 @@ static int ls2010_domain_init(struct udevice *dev)
 
 	ls2010_register_pll_outputs();
 
-	if (ls2010_is_fpga_platform())
-		log_info("LS2010 %s: FPGA platform: skipping mux/div/gate registration, using fixed rates\n",
-			 domain->name);
-
 	for (i = 0; i < domain->nr_clks; i++) {
 		const struct ls2010_clk_info *clk = &domain->clk_info[i];
 		const struct ls2010_clk_reg_map *rmap;
@@ -1314,7 +1293,7 @@ static int ls2010_domain_init(struct udevice *dev)
 	}
 
 	if (domain->domain_idx == LS2010_DOMAIN_PIPE &&
-	    !ls2010_is_fpga_platform() && priv->subgate_base) {
+	    priv->subgate_base) {
 		struct clk *c;
 
 		c = clk_register_gate(NULL, "emmc_axi_clk", "pipe_axi_clk",
@@ -1356,14 +1335,12 @@ static int ls2010_clk_probe(struct udevice *dev)
 
 	if (domain->domain_idx == LS2010_DOMAIN_CPU1 && priv->subgate_base) {
 		priv->gate_base = priv->subgate_base;
-		if (!ls2010_is_fpga_platform() &&
-		    (readl(priv->base + 0x384) & BIT(0)))
+		if (readl(priv->base + 0x384) & BIT(0))
 			priv->gate_base = priv->base + 0x1cc;
 	}
 	if (domain->domain_idx == LS2010_DOMAIN_PERIPH && priv->subgate_base) {
 		priv->gate_base = priv->subgate_base + 0x28c;
-		if (!ls2010_is_fpga_platform() &&
-		    (readl(priv->base + 0xa0) & BIT(0)))
+		if (readl(priv->base + 0xa0) & BIT(0))
 			priv->gate_base = priv->base + 0x90;
 	}
 
@@ -1371,7 +1348,7 @@ static int ls2010_clk_probe(struct udevice *dev)
 	priv->subgate_ahb_off = LS2010_PIPE_SYS_CFG_REG3;
 
 	if (domain->domain_idx == LS2010_DOMAIN_PIPE &&
-	    priv->subgate_base && !ls2010_is_fpga_platform()) {
+	    priv->subgate_base) {
 		u32 lock = readl(priv->base + LS2010_PIPE_SYS_CFG_LOCK);
 
 		if (lock & LS2010_PIPE_SYS_CFG_LOCKED) {
@@ -1437,11 +1414,6 @@ static int ls2010_clk_of_xlate(struct clk *clk,
 	clk->id = ls2010_id_trans(priv->domain->domain_idx, id);
 	clk->data = 0;
 	return 0;
-}
-
-bool ls2010_clk_is_fpga_platform(void)
-{
-	return ls2010_is_fpga_platform();
 }
 
 int ls2010_clk_mux_set_parent(struct clk *clk, const char *parent_name)

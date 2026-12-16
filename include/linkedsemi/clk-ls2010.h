@@ -6,8 +6,6 @@
 
 struct clk;
 
-bool ls2010_clk_is_fpga_platform(void);
-
 int ls2010_clk_mux_set_parent(struct clk *clk, const char *parent_name);
 
 int ls2010_emmc_clk_mux_set_parent(struct clk *clk, const char *parent_name);
