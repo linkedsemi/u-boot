@@ -1,9 +1,11 @@
 /dts-v1/;
 
+#include <dt-bindings/clock/linkedsemi,ls2010-cpu0.h>
 #include <dt-bindings/clock/linkedsemi,ls2010-cpu1.h>
 #include <dt-bindings/clock/linkedsemi,ls2010-periph.h>
 #include <dt-bindings/clock/linkedsemi,ls2010-pipe.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/reset/linkedsemi,ls2010.h>
 
 / {
 	compatible = "linkedsemi,bmc";
@@ -30,6 +32,22 @@
 	aliases {
 		ethernet0 = &rgmii0;
 		ethernet1 = &sgmii0;
+		i2c0 = &i2c0;
+		i2c1 = &i2c1;
+		i2c2 = &i2c2;
+		i2c3 = &i2c3;
+		i2c4 = &i2c4;
+		i2c5 = &i2c5;
+		i2c6 = &i2c6;
+		i2c7 = &i2c7;
+		i2c8 = &i2c8;
+		i2c9 = &i2c9;
+		i2c10 = &i2c10;
+		i2c11 = &i2c11;
+		i2c12 = &i2c12;
+		i2c13 = &i2c13;
+		i2c14 = &i2c14;
+		i2c15 = &i2c15;
 	};
 
 	/*
@@ -258,6 +276,86 @@
 					 "emmc_cdn", "emmc_rst_n";
 				function = "emmc";
 			};
+
+			i2c0_default: i2c0-default-state {
+				function = "i2c0";
+				groups = "i2c0_scl", "i2c0_sda";
+			};
+
+			i2c1_default: i2c1-default-state {
+				function = "i2c1";
+				groups = "i2c1_scl", "i2c1_sda";
+			};
+
+			i2c2_default: i2c2-default-state {
+				function = "i2c2";
+				groups = "i2c2_scl", "i2c2_sda";
+			};
+
+			i2c3_default: i2c3-default-state {
+				function = "i2c3";
+				groups = "i2c3_scl", "i2c3_sda";
+			};
+
+			i2c4_default: i2c4-default-state {
+				function = "i2c4";
+				groups = "i2c4_scl", "i2c4_sda";
+			};
+
+			i2c5_default: i2c5-default-state {
+				function = "i2c5";
+				groups = "i2c5_scl", "i2c5_sda";
+			};
+
+			i2c6_default: i2c6-default-state {
+				function = "i2c6";
+				groups = "i2c6_scl", "i2c6_sda";
+			};
+
+			i2c7_default: i2c7-default-state {
+				function = "i2c7";
+				groups = "i2c7_scl", "i2c7_sda";
+			};
+
+			i2c8_default: i2c8-default-state {
+				function = "i2c8";
+				groups = "i2c8_scl", "i2c8_sda";
+			};
+
+			i2c9_default: i2c9-default-state {
+				function = "i2c9";
+				groups = "i2c9_scl", "i2c9_sda";
+			};
+
+			i2c10_default: i2c10-default-state {
+				function = "i2c10";
+				groups = "i2c10_scl", "i2c10_sda";
+			};
+
+			i2c11_default: i2c11-default-state {
+				function = "i2c11";
+				groups = "i2c11_scl", "i2c11_sda";
+			};
+
+			i2c12_default: i2c12-default-state {
+				function = "i2c12";
+				groups = "i2c12_scl", "i2c12_sda";
+			};
+
+			i2c13_default: i2c13-default-state {
+				function = "i2c13";
+				groups = "i2c13_scl", "i2c13_sda";
+			};
+
+			i2c14_default: i2c14-default-state {
+				function = "i2c14";
+				groups = "i2c14_scl", "i2c14_sda";
+			};
+
+			i2c15_default: i2c15-default-state {
+				function = "i2c15";
+				groups = "i2c15_scl", "i2c15_sda";
+			};
 		};
 
 		gpio0: gpio@a0003000 {
@@ -454,6 +552,361 @@
 				uuid: uuid@b8 {
 					reg = <0xb8 0x10>;
 				};
+			};
+		};
+
+		i2c0: i2c@96002000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x96002000 0x0 0x1000>;
+			clocks = <&clk_periph LS2010_CLK_PERIPH_I2C0_APB>;
+			clock-names = "apb";
+			resets = <&rst_periph LS2010_PERIPH_RESET_I2C0>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c0_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			eeprom@50 {
+				compatible = "atmel,24c32";
+				reg = <0x50>;
+				pagesize = <32>;
+			};
+		};
+
+		i2c1: i2c@96003000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x96003000 0x0 0x1000>;
+			clocks = <&clk_periph LS2010_CLK_PERIPH_I2C1_APB>;
+			clock-names = "apb";
+			resets = <&rst_periph LS2010_PERIPH_RESET_I2C1>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c1_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			eeprom@50 {
+				compatible = "atmel,24c32";
+				reg = <0x50>;
+				pagesize = <32>;
+			};
+		};
+
+		i2c2: i2c@96004000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x96004000 0x0 0x1000>;
+			clocks = <&clk_periph LS2010_CLK_PERIPH_I2C2_APB>;
+			clock-names = "apb";
+			resets = <&rst_periph LS2010_PERIPH_RESET_I2C2>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c2_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			eeprom@50 {
+				compatible = "atmel,24c32";
+				reg = <0x50>;
+				pagesize = <32>;
+			};
+		};
+
+		i2c3: i2c@96005000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x96005000 0x0 0x1000>;
+			clocks = <&clk_periph LS2010_CLK_PERIPH_I2C3_APB>;
+			clock-names = "apb";
+			resets = <&rst_periph LS2010_PERIPH_RESET_I2C3>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c3_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			eeprom@50 {
+				compatible = "atmel,24c32";
+				reg = <0x50>;
+				pagesize = <32>;
+			};
+		};
+
+		i2c4: i2c@96006000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x96006000 0x0 0x1000>;
+			clocks = <&clk_periph LS2010_CLK_PERIPH_I2C4_APB>;
+			clock-names = "apb";
+			resets = <&rst_periph LS2010_PERIPH_RESET_I2C4>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c4_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			eeprom@50 {
+				compatible = "atmel,24c32";
+				reg = <0x50>;
+				pagesize = <32>;
+			};
+		};
+
+		i2c5: i2c@96007000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x96007000 0x0 0x1000>;
+			clocks = <&clk_periph LS2010_CLK_PERIPH_I2C5_APB>;
+			clock-names = "apb";
+			resets = <&rst_periph LS2010_PERIPH_RESET_I2C5>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c5_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			eeprom@50 {
+				compatible = "atmel,24c32";
+				reg = <0x50>;
+				pagesize = <32>;
+			};
+		};
+
+		i2c6: i2c@96008000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x96008000 0x0 0x1000>;
+			clocks = <&clk_periph LS2010_CLK_PERIPH_I2C6_APB>;
+			clock-names = "apb";
+			resets = <&rst_periph LS2010_PERIPH_RESET_I2C6>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c6_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			eeprom@50 {
+				compatible = "atmel,24c32";
+				reg = <0x50>;
+				pagesize = <32>;
+			};
+		};
+
+		i2c7: i2c@96009000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x96009000 0x0 0x1000>;
+			clocks = <&clk_periph LS2010_CLK_PERIPH_I2C7_APB>;
+			clock-names = "apb";
+			resets = <&rst_periph LS2010_PERIPH_RESET_I2C7>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c7_default>;
+			clock-frequency = <100000>;
+			status = "disabled";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			eeprom@50 {
+				compatible = "atmel,24c32";
+				reg = <0x50>;
+				pagesize = <32>;
+			};
+		};
+
+		i2c8: i2c@9600a000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x9600a000 0x0 0x1000>;
+			clocks = <&clk_periph LS2010_CLK_PERIPH_I2C8_APB>;
+			clock-names = "apb";
+			resets = <&rst_periph LS2010_PERIPH_RESET_I2C8>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c8_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			eeprom@50 {
+				compatible = "atmel,24c32";
+				reg = <0x50>;
+				pagesize = <32>;
+			};
+		};
+
+		i2c9: i2c@9600b000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x9600b000 0x0 0x1000>;
+			clocks = <&clk_periph LS2010_CLK_PERIPH_I2C9_APB>;
+			clock-names = "apb";
+			resets = <&rst_periph LS2010_PERIPH_RESET_I2C9>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c9_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			eeprom@50 {
+				compatible = "atmel,24c32";
+				reg = <0x50>;
+				pagesize = <32>;
+			};
+
+			expander@20 {
+				compatible = "nxp,pca9554";
+				reg = <0x20>;
+				gpio-controller;
+				#gpio-cells = <2>;
+			};
+		};
+
+		i2c10: i2c@9600c000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x9600c000 0x0 0x1000>;
+			clocks = <&clk_periph LS2010_CLK_PERIPH_I2C10_APB>;
+			clock-names = "apb";
+			resets = <&rst_periph LS2010_PERIPH_RESET_I2C10>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c10_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			eeprom@50 {
+				compatible = "atmel,24c32";
+				reg = <0x50>;
+				pagesize = <32>;
+			};
+		};
+
+		i2c11: i2c@9600d000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x9600d000 0x0 0x1000>;
+			clocks = <&clk_periph LS2010_CLK_PERIPH_I2C11_APB>;
+			clock-names = "apb";
+			resets = <&rst_periph LS2010_PERIPH_RESET_I2C11>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c11_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			eeprom@50 {
+				compatible = "atmel,24c32";
+				reg = <0x50>;
+				pagesize = <32>;
+			};
+		};
+
+		i2c12: i2c@42008000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x42008000 0x0 0x1000>;
+			clocks = <&clk_cpu0 LS2010_CLK_CPU0_I2C12_APB>;
+			clock-names = "apb";
+			resets = <&rst_cpu0 LS2010_CPU0_RESET_I2C12>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c12_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			temperature-sensor@48 {
+				compatible = "nxp,p3t1750";
+				reg = <0x48>;
+			};
+		};
+
+		i2c13: i2c@42009000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x42009000 0x0 0x1000>;
+			clocks = <&clk_cpu0 LS2010_CLK_CPU0_I2C13_APB>;
+			clock-names = "apb";
+			resets = <&rst_cpu0 LS2010_CPU0_RESET_I2C13>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c13_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			temperature-sensor@48 {
+				compatible = "nxp,p3t1750";
+				reg = <0x48>;
+			};
+		};
+
+		i2c14: i2c@4200a000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x4200a000 0x0 0x1000>;
+			clocks = <&clk_cpu0 LS2010_CLK_CPU0_I2C14_APB>;
+			clock-names = "apb";
+			resets = <&rst_cpu0 LS2010_CPU0_RESET_I2C14>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c14_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			temperature-sensor@48 {
+				compatible = "nxp,p3t1750";
+				reg = <0x48>;
+			};
+		};
+
+		i2c15: i2c@4200b000 {
+			compatible = "linkedsemi,ls2010-i2c";
+			reg = <0x0 0x4200b000 0x0 0x1000>;
+			clocks = <&clk_cpu0 LS2010_CLK_CPU0_I2C15_APB>;
+			clock-names = "apb";
+			resets = <&rst_cpu0 LS2010_CPU0_RESET_I2C15>;
+			reset-names = "i2c";
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c15_default>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			temperature-sensor@48 {
+				compatible = "nxp,p3t1750";
+				reg = <0x48>;
 			};
 		};
 		periph_syscon: syscon@96000000 {

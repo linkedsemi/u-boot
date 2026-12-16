@@ -804,6 +804,12 @@ config SYS_I2C_SPACEMIT_K1
 	  Support for Spacemit I2C controller. It's based on
 	  Driver Model.
 
+config I2C_LINKEDSEMI
+	bool "Linkedsemi LS2010 I2C driver"
+	depends on DM_I2C
+	help
+	  Support for the Linkedsemi LS2010 I2C controller.
+
 source "drivers/i2c/muxes/Kconfig"
 
 endif

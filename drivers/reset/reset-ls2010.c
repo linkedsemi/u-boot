@@ -13,18 +13,33 @@ struct ls2010_reset_priv {
 	u32 rst_off;
 	u32 rst_mask;
 	u32 nr_resets;
+	u32 pair_set_off;
+	u32 pair_clr_off;
+	u32 pair_id_base;
+	u32 pair_bit_base;
+	u32 pair_count;
 };
 
 struct ls2010_reset_domain {
 	u32 rst_off;
 	u32 rst_mask;
 	u32 nr_resets;
+	u32 pair_set_off;
+	u32 pair_clr_off;
+	u32 pair_id_base;
+	u32 pair_bit_base;
+	u32 pair_count;
 };
 
 static const struct ls2010_reset_domain ls2010_cpu0_reset = {
 	.rst_off = 0x120,
 	.rst_mask = GENMASK(26, 0),
-	.nr_resets = 27,
+	.nr_resets = 31,
+	.pair_set_off = 0x138,
+	.pair_clr_off = 0x13c,
+	.pair_id_base = 27,
+	.pair_bit_base = 10,
+	.pair_count = 4,
 };
 
 static const struct ls2010_reset_domain ls2010_cpu1_reset = {
@@ -42,7 +57,12 @@ static const struct ls2010_reset_domain ls2010_ddr_reset = {
 static const struct ls2010_reset_domain ls2010_periph_reset = {
 	.rst_off = 0x180,
 	.rst_mask = GENMASK(5, 0),
-	.nr_resets = 6,
+	.nr_resets = 18,
+	.pair_set_off = 0x78,
+	.pair_clr_off = 0x7c,
+	.pair_id_base = 6,
+	.pair_bit_base = 5,
+	.pair_count = 12,
 };
 
 static const struct ls2010_reset_domain ls2010_pipe_reset = {
@@ -52,13 +72,15 @@ static const struct ls2010_reset_domain ls2010_pipe_reset = {
 };
 
 static int ls2010_reset_resolve(struct ls2010_reset_priv *priv, unsigned long id,
-				void __iomem **base, u32 *off, u32 *bit)
+				void __iomem **base, u32 *off, u32 *clr_off,
+				u32 *bit)
 {
 	if (id == LS2010_PIPE_RESET_AXI_TOP) {
 		if (!priv->base_top)
 			return -EINVAL;
 		*base = priv->base_top;
 		*off = 0xac;
+		*clr_off = 0xac;
 		*bit = BIT(5);
 		return 0;
 	}
@@ -67,13 +89,23 @@ static int ls2010_reset_resolve(struct ls2010_reset_priv *priv, unsigned long id
 			return -EINVAL;
 		*base = priv->base_top;
 		*off = 0xbc;
+		*clr_off = 0xbc;
 		*bit = BIT(1);
+		return 0;
+	}
+	if (priv->pair_count && id >= priv->pair_id_base &&
+	    id < priv->pair_id_base + priv->pair_count) {
+		*base = priv->base;
+		*off = priv->pair_set_off;
+		*clr_off = priv->pair_clr_off;
+		*bit = BIT(priv->pair_bit_base + id - priv->pair_id_base);
 		return 0;
 	}
 	if (id >= priv->nr_resets || !(priv->rst_mask & BIT(id)))
 		return -EINVAL;
 	*base = priv->base;
 	*off = priv->rst_off;
+	*clr_off = priv->rst_off;
 	*bit = BIT(id);
 	return 0;
 }
@@ -82,12 +114,16 @@ static int ls2010_reset_assert(struct reset_ctl *reset_ctl)
 {
 	struct ls2010_reset_priv *priv = dev_get_priv(reset_ctl->dev);
 	void __iomem *base;
-	u32 off, bit, val;
+	u32 off, clr_off, bit, val;
 	int ret;
 
-	ret = ls2010_reset_resolve(priv, reset_ctl->id, &base, &off, &bit);
+	ret = ls2010_reset_resolve(priv, reset_ctl->id, &base, &off, &clr_off, &bit);
 	if (ret)
 		return ret;
+	if (clr_off != off) {
+		writel(bit, base + clr_off);
+		return 0;
+	}
 	val = readl(base + off);
 	val &= ~bit;
 	writel(val, base + off);
@@ -98,12 +134,16 @@ static int ls2010_reset_deassert(struct reset_ctl *reset_ctl)
 {
 	struct ls2010_reset_priv *priv = dev_get_priv(reset_ctl->dev);
 	void __iomem *base;
-	u32 off, bit, val;
+	u32 off, clr_off, bit, val;
 	int ret;
 
-	ret = ls2010_reset_resolve(priv, reset_ctl->id, &base, &off, &bit);
+	ret = ls2010_reset_resolve(priv, reset_ctl->id, &base, &off, &clr_off, &bit);
 	if (ret)
 		return ret;
+	if (clr_off != off) {
+		writel(bit, base + off);
+		return 0;
+	}
 	val = readl(base + off);
 	val |= bit;
 	writel(val, base + off);
@@ -114,10 +154,10 @@ static int ls2010_reset_status(struct reset_ctl *reset_ctl)
 {
 	struct ls2010_reset_priv *priv = dev_get_priv(reset_ctl->dev);
 	void __iomem *base;
-	u32 off, bit, val;
+	u32 off, clr_off, bit, val;
 	int ret;
 
-	ret = ls2010_reset_resolve(priv, reset_ctl->id, &base, &off, &bit);
+	ret = ls2010_reset_resolve(priv, reset_ctl->id, &base, &off, &clr_off, &bit);
 	if (ret)
 		return ret;
 	val = readl(base + off);
@@ -145,6 +185,11 @@ static int ls2010_reset_probe(struct udevice *dev)
 	priv->rst_off = domain->rst_off;
 	priv->rst_mask = domain->rst_mask;
 	priv->nr_resets = domain->nr_resets;
+	priv->pair_set_off = domain->pair_set_off;
+	priv->pair_clr_off = domain->pair_clr_off;
+	priv->pair_id_base = domain->pair_id_base;
+	priv->pair_bit_base = domain->pair_bit_base;
+	priv->pair_count = domain->pair_count;
 	return 0;
 }
 

@@ -38,10 +38,10 @@ DECLARE_GLOBAL_DATA_PTR;
 #define LS2010_CLK_AHB_CPU1		(250 * LS2010_HZ_PER_MHZ)
 
 #define LS2010_CPU0_ID_TRANS(id)	((id) + 1)
-#define LS2010_CPU1_ID_TRANS(id)	((id) + 1 + 42)
-#define LS2010_DDR_ID_TRANS(id)		((id) + 1 + 42 + 50)
-#define LS2010_PERIPH_ID_TRANS(id)	((id) + 1 + 42 + 50 + 8)
-#define LS2010_PIPE_ID_TRANS(id)	((id) + 1 + 42 + 50 + 8 + 54)
+#define LS2010_CPU1_ID_TRANS(id)	((id) + 126)
+#define LS2010_DDR_ID_TRANS(id)		((id) + 176)
+#define LS2010_PERIPH_ID_TRANS(id)	((id) + 189)
+#define LS2010_PIPE_ID_TRANS(id)	((id) + 243)
 
 #define LS2010_DOMAIN_CPU0	0
 #define LS2010_DOMAIN_CPU1	1
@@ -91,6 +91,7 @@ struct ls2010_clk_info {
 struct ls2010_clk_domain_data {
 	const struct ls2010_clk_info *clk_info;
 	unsigned int nr_clks;
+	unsigned int nr_ids;
 	const char *name;
 	int domain_idx;
 };
@@ -166,13 +167,22 @@ static const struct ls2010_clk_info ls2010_cpu0_clk_info[] = {
 	LS2010_FIXED(LS2010_CLK_CPU0_SD_TM, "sd_tm_clk", 0),
 	LS2010_FIXED(LS2010_CLK_CPU0_SYS0_APB, "cpu0_sys0_apb_clk",
 		     LS2010_CLK_CPU0_SYS0_APB_RATE),
-	LS2010_FIXED(LS2010_CLK_CPU0_SYS1_APB, "cpu0_sys1_apb_clk", 0),
+	LS2010_FIXED(LS2010_CLK_CPU0_SYS1_APB, "cpu0_sys1_apb_clk",
+		     LS2010_CLK_CPU0_SYS0_APB_RATE),
 	LS2010_FIXED(LS2010_CLK_CPU0_SYS2_APB, "sys2_apb_clk", 0),
 	LS2010_FIXED(LS2010_CLK_CPU0_SYS3_APB, "sys3_apb_clk", 0),
 	LS2010_GATE(LS2010_CLK_CPU0_PECI0_APB, "peci0_apb_clk",
 		    "cpu0_sys0_apb_clk", 0x17c, 14),
 	LS2010_GATE(LS2010_CLK_CPU0_PECI1_APB, "peci1_apb_clk",
 		    "cpu0_sys0_apb_clk", 0x17c, 26),
+	LS2010_GATE(LS2010_CLK_CPU0_I2C12_APB, "cpu0_i2c12_apb_clk",
+		    "cpu0_sys1_apb_clk", 0x180, 21),
+	LS2010_GATE(LS2010_CLK_CPU0_I2C13_APB, "cpu0_i2c13_apb_clk",
+		    "cpu0_sys1_apb_clk", 0x180, 22),
+	LS2010_GATE(LS2010_CLK_CPU0_I2C14_APB, "cpu0_i2c14_apb_clk",
+		    "cpu0_sys1_apb_clk", 0x180, 23),
+	LS2010_GATE(LS2010_CLK_CPU0_I2C15_APB, "cpu0_i2c15_apb_clk",
+		    "cpu0_sys1_apb_clk", 0x180, 24),
 };
 
 static const struct ls2010_clk_info ls2010_cpu1_clk_info[] = {
@@ -316,6 +326,30 @@ static const struct ls2010_clk_info ls2010_periph_clk_info[] = {
 	[53] = { .id = LS2010_CLK_PERIPH_ETH1_AXI, .name = "eth1_axi_clk",
 		 .parent_name = "periph_axi_clk",
 		 .gate_reg_offset = 0x000, .gate_bit_idx = 17 },
+	LS2010_GATE(LS2010_CLK_PERIPH_I2C0_APB, "i2c0_apb_clk",
+		    "periph_sys0_apb_clk", 0x004, 16),
+	LS2010_GATE(LS2010_CLK_PERIPH_I2C1_APB, "i2c1_apb_clk",
+		    "periph_sys0_apb_clk", 0x004, 17),
+	LS2010_GATE(LS2010_CLK_PERIPH_I2C2_APB, "i2c2_apb_clk",
+		    "periph_sys0_apb_clk", 0x004, 18),
+	LS2010_GATE(LS2010_CLK_PERIPH_I2C3_APB, "i2c3_apb_clk",
+		    "periph_sys0_apb_clk", 0x004, 19),
+	LS2010_GATE(LS2010_CLK_PERIPH_I2C4_APB, "i2c4_apb_clk",
+		    "periph_sys0_apb_clk", 0x004, 20),
+	LS2010_GATE(LS2010_CLK_PERIPH_I2C5_APB, "i2c5_apb_clk",
+		    "periph_sys0_apb_clk", 0x004, 21),
+	LS2010_GATE(LS2010_CLK_PERIPH_I2C6_APB, "i2c6_apb_clk",
+		    "periph_sys0_apb_clk", 0x004, 22),
+	LS2010_GATE(LS2010_CLK_PERIPH_I2C7_APB, "i2c7_apb_clk",
+		    "periph_sys0_apb_clk", 0x004, 23),
+	LS2010_GATE(LS2010_CLK_PERIPH_I2C8_APB, "i2c8_apb_clk",
+		    "periph_sys0_apb_clk", 0x004, 24),
+	LS2010_GATE(LS2010_CLK_PERIPH_I2C9_APB, "i2c9_apb_clk",
+		    "periph_sys0_apb_clk", 0x004, 25),
+	LS2010_GATE(LS2010_CLK_PERIPH_I2C10_APB, "i2c10_apb_clk",
+		    "periph_sys0_apb_clk", 0x004, 26),
+	LS2010_GATE(LS2010_CLK_PERIPH_I2C11_APB, "i2c11_apb_clk",
+		    "periph_sys0_apb_clk", 0x004, 27),
 };
 
 static const struct ls2010_clk_info ls2010_pipe_clk_info[] = {
@@ -351,6 +385,7 @@ static const struct ls2010_clk_info ls2010_pipe_clk_info[] = {
 static const struct ls2010_clk_domain_data ls2010_cpu0_data = {
 	.clk_info = ls2010_cpu0_clk_info,
 	.nr_clks = ARRAY_SIZE(ls2010_cpu0_clk_info),
+	.nr_ids = LS2010_CLK_CPU0_EDN_APB + 1,
 	.name = "cpu0",
 	.domain_idx = LS2010_DOMAIN_CPU0,
 };
@@ -358,6 +393,7 @@ static const struct ls2010_clk_domain_data ls2010_cpu0_data = {
 static const struct ls2010_clk_domain_data ls2010_cpu1_data = {
 	.clk_info = ls2010_cpu1_clk_info,
 	.nr_clks = ARRAY_SIZE(ls2010_cpu1_clk_info),
+	.nr_ids = LS2010_CLK_CPU1_GDMA1_AXI + 1,
 	.name = "cpu1",
 	.domain_idx = LS2010_DOMAIN_CPU1,
 };
@@ -365,6 +401,7 @@ static const struct ls2010_clk_domain_data ls2010_cpu1_data = {
 static const struct ls2010_clk_domain_data ls2010_ddr_data = {
 	.clk_info = ls2010_ddr_clk_info,
 	.nr_clks = ARRAY_SIZE(ls2010_ddr_clk_info),
+	.nr_ids = LS2010_CLK_DDR_AXI_SRAM + 1,
 	.name = "ddr",
 	.domain_idx = LS2010_DOMAIN_DDR,
 };
@@ -372,6 +409,7 @@ static const struct ls2010_clk_domain_data ls2010_ddr_data = {
 static const struct ls2010_clk_domain_data ls2010_periph_data = {
 	.clk_info = ls2010_periph_clk_info,
 	.nr_clks = ARRAY_SIZE(ls2010_periph_clk_info),
+	.nr_ids = LS2010_CLK_PERIPH_ETH1_AXI + 1,
 	.name = "periph",
 	.domain_idx = LS2010_DOMAIN_PERIPH,
 };
@@ -379,6 +417,7 @@ static const struct ls2010_clk_domain_data ls2010_periph_data = {
 static const struct ls2010_clk_domain_data ls2010_pipe_data = {
 	.clk_info = ls2010_pipe_clk_info,
 	.nr_clks = ARRAY_SIZE(ls2010_pipe_clk_info),
+	.nr_ids = LS2010_CLK_PIPE_GRAPHIC2D_AXI + 1,
 	.name = "pipe",
 	.domain_idx = LS2010_DOMAIN_PIPE,
 };
@@ -426,6 +465,11 @@ static const struct ls2010_clk_reg_map ls2010_cpu0_reg_map[] = {
 	[39] = _NOREG(),
 	[40] = _NOREG(),
 	[41] = _NOREG(),
+	[42] = _NOREG(),
+	[43] = _NOREG(),
+	[44] = _NOREG(),
+	[45] = _NOREG(),
+	[46] = _NOREG(),
 };
 
 static const struct ls2010_clk_reg_map ls2010_cpu1_reg_map[] = {
@@ -524,6 +568,18 @@ static const struct ls2010_clk_reg_map ls2010_periph_reg_map[] = {
 	[47] = _NOREG(),
 	[52] = _NOREG(),
 	[53] = _NOREG(),
+	[54] = _NOREG(),
+	[55] = _NOREG(),
+	[56] = _NOREG(),
+	[57] = _NOREG(),
+	[58] = _NOREG(),
+	[59] = _NOREG(),
+	[60] = _NOREG(),
+	[61] = _NOREG(),
+	[62] = _NOREG(),
+	[63] = _NOREG(),
+	[64] = _NOREG(),
+	[65] = _NOREG(),
 };
 
 static const struct ls2010_clk_reg_map ls2010_pipe_reg_map[] = {
@@ -1368,13 +1424,13 @@ static int ls2010_clk_of_xlate(struct clk *clk,
 
 	id = args->args_count ? args->args[0] : 0;
 
-	if (id >= priv->domain->nr_clks &&
+	if (id >= priv->domain->nr_ids &&
 	    !(priv->domain->domain_idx == LS2010_DOMAIN_PIPE &&
 	      (id == LS2010_CLK_PIPE_EMMC_AHB ||
 	       id == LS2010_CLK_PIPE_EMMC_AXI))) {
 		debug("%s: ID %u out of range for domain %s (max %u)\n",
 		      __func__, id, priv->domain->name,
-		      priv->domain->nr_clks - 1);
+		      priv->domain->nr_ids - 1);
 		return -EINVAL;
 	}
 
