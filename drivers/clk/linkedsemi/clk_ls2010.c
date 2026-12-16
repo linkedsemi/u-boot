@@ -1479,10 +1479,9 @@ void ls2010_emmc_stable_set(struct clk *clk)
 {
 	struct ls2010_clk_priv *priv = dev_get_priv(clk->dev);
 
-	setbits_le32(priv->base + LS2010_EMMC_CTL0,
-		     LS2010_EMMC_SOFT_INT_BCLK_STABLE |
-		     LS2010_EMMC_SOFT_INT_ACLK_STABLE |
-		     LS2010_EMMC_SOFT_INT_TMCLK_STABLE);
+	clrsetbits_le32(priv->base + LS2010_EMMC_CTL0,
+			LS2010_EMMC_SOFT_STABLE_MASK,
+			LS2010_EMMC_SOFT_STABLE_MASK);
 }
 
 void ls2010_emmc_card_override_set(struct clk *clk)
@@ -1490,17 +1489,16 @@ void ls2010_emmc_card_override_set(struct clk *clk)
 	struct ls2010_clk_priv *priv = dev_get_priv(clk->dev);
 	u32 reg;
 
-	setbits_le32(priv->base + LS2010_EMMC_CTL0,
-		     LS2010_EMMC_SOFT_HOST_REG_VOL_STABLE |
-		     LS2010_EMMC_SOFT_CARD_DETECT_N |
-		     LS2010_EMMC_SOFT_CARD_WRITE_PROT);
+	clrsetbits_le32(priv->base + LS2010_EMMC_CTL0,
+			LS2010_EMMC_SOFT_OVERRIDE_MASK,
+			LS2010_EMMC_SOFT_CARD_DETECT_N |
+			LS2010_EMMC_SOFT_CARD_WRITE_PROT);
 
 	reg = readl(priv->base + LS2010_EMMC_CTL0);
-	if (!(reg & LS2010_EMMC_SOFT_HOST_REG_VOL_STABLE))
-		log_warning("clk-ls2010: EMMC_CTL0 0x%08x: HOST_REG_VOL_STABLE not set\n", reg);
-	if (!(reg & (LS2010_EMMC_SOFT_CARD_DETECT_N |
-		     LS2010_EMMC_SOFT_CARD_WRITE_PROT)))
-		log_warning("clk-ls2010: EMMC_CTL0 0x%08x: card-detect/write-prot unset\n", reg);
+	if ((reg & LS2010_EMMC_SOFT_OVERRIDE_MASK) !=
+	    (LS2010_EMMC_SOFT_CARD_DETECT_N |
+	     LS2010_EMMC_SOFT_CARD_WRITE_PROT))
+		log_warning("clk-ls2010: EMMC_CTL0 0x%08x: card override not set\n", reg);
 }
 
 void ls2010_emmc_subgate_verify(struct clk *axi, struct clk *ahb)

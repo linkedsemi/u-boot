@@ -10,6 +10,7 @@
 #include <reset.h>
 #include <dm/pinctrl.h>
 #include <linkedsemi/clk-ls2010.h>
+#include <linkedsemi/ls2010-emmc-regs.h>
 #include <dm.h>
 #include <linux/bitfield.h>
 #include <linux/sizes.h>
@@ -149,7 +150,6 @@ struct ls2010_emmc_gear {
 static const struct ls2010_emmc_gear ls2010_emmc_gears[] = {
 	{  25000000u, 0x02000000u, 0x00000000u, 4u, 0u },
 	{  66666667u, 0x04000000u, 0x00020436u, 2u, 3u },
-	{ 200000000u, 0x04000000u, 0x00016c33u, 2u, 1u },
 };
 
 #define BOUNDARY_OK(addr, len) \
@@ -295,6 +295,7 @@ static int ls2010_init_framework(struct udevice *dev,
 				 struct snps_sdhci_plat *plat)
 {
 	int i, ret;
+	u32 soft_reg;
 
 	ret = pinctrl_select_state(dev, "default");
 	if (ret) {
@@ -363,6 +364,16 @@ static int ls2010_init_framework(struct udevice *dev,
 			return ret;
 	}
 	udelay(20);
+	ls2010_emmc_stable_set(&plat->clks[0]);
+	ls2010_emmc_card_override_set(&plat->clks[0]);
+	soft_reg = readl((u8 *)plat->pipe_base + LS2010_EMMC_CTL0);
+	if ((soft_reg & LS2010_EMMC_SOFT_SIGNAL_MASK) !=
+	    LS2010_EMMC_SOFT_SIGNAL_VALUE) {
+		printf("ls2010 sdhci: EMMC_CTL0 soft-signal readback 0x%08x expected 0x%08x mask 0x%08x\n",
+		       soft_reg, (u32)LS2010_EMMC_SOFT_SIGNAL_VALUE,
+		       (u32)LS2010_EMMC_SOFT_SIGNAL_MASK);
+		return -EIO;
+	}
 
 	printf("ls2010 sdhci: framework core=%lu tm=%lu tx=%lu rx=%lu\n",
 	       clk_get_rate(&plat->clks[2]), clk_get_rate(&plat->clks[3]),
@@ -682,7 +693,10 @@ static int snps_sdhci_probe(struct udevice *dev)
 			printf("ls2010 sdhci: missing linkedsemi,pipe-sys\n");
 			return ret;
 		}
-		plat->flags |= FLAG_IO_FIXED_1V8;
+		if (dev_read_bool(dev, "linkedsemi,io-fixed-1v8"))
+			plat->flags |= FLAG_IO_FIXED_1V8;
+		else
+			plat->flags &= ~FLAG_IO_FIXED_1V8;
 		ret = ls2010_init_framework(dev, plat);
 		if (ret) {
 			printf("ls2010 sdhci: framework init failed: %d\n", ret);
@@ -713,7 +727,10 @@ static int snps_sdhci_probe(struct udevice *dev)
 		return ret;
 
 	if (plat->is_ls2010) {
-		plat->flags |= FLAG_IO_FIXED_1V8;
+		if (dev_read_bool(dev, "linkedsemi,io-fixed-1v8"))
+			plat->flags |= FLAG_IO_FIXED_1V8;
+		else
+			plat->flags &= ~FLAG_IO_FIXED_1V8;
 	} else if ((dev_read_bool(dev, "mmc-ddr-1_8v")) ||
 		   (dev_read_bool(dev, "mmc-hs200-1_8v")) ||
 		   (dev_read_bool(dev, "mmc-hs400-1_8v"))) {
