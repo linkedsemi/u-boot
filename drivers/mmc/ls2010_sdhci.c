@@ -9,7 +9,6 @@
 #include <dm/pinctrl.h>
 #include <linkedsemi/clk-ls2010.h>
 #include <linkedsemi/ls2010-emmc-regs.h>
-#include <linux/bitfield.h>
 #include <linux/delay.h>
 #include <linux/kernel.h>
 #include <log.h>
@@ -17,6 +16,7 @@
 #include <reset.h>
 #include <sdhci.h>
 #include <syscon.h>
+#include <wait_bit.h>
 
 #define EMMC_MIN_FREQ			400000
 
@@ -26,6 +26,7 @@
 #define LS2010_CLOCK_PLL_EN		0x0008
 #define LS2010_TX_SRC_HZ		200000000
 #define LS2010_SETTLE_US		1100
+#define LS2010_CLOCK_STABLE_TIMEOUT_MS	10
 #define LS2010_RELOAD			2
 #define LS2010_TAP_PRELOAD		0x00040080
 
@@ -88,9 +89,7 @@ struct ls2010_sdhci_plat {
 	struct regmap *pipe;
 	struct clk clks[LS2010_SDHCI_CLK_COUNT];
 	struct reset_ctl rsts[LS2010_SDHCI_CLK_COUNT];
-	u32 last_rate;
 	int clock_error;
-	bool clk_obtained[LS2010_SDHCI_CLK_COUNT];
 	bool clk_enabled[LS2010_SDHCI_CLK_COUNT];
 	bool rst_obtained[LS2010_SDHCI_CLK_COUNT];
 	bool framework_up;
@@ -285,8 +284,6 @@ static void ls2010_framework_down(struct udevice *dev,
 	}
 
 	ls2010_free_resets(plat, LS2010_SDHCI_CLK_COUNT);
-	for (i = 0; i < LS2010_SDHCI_CLK_COUNT; i++)
-		plat->clk_obtained[i] = false;
 
 	ret = pinctrl_select_state(dev, "idle");
 	if (ret && ret != -ENODEV && ret != -ENOENT) {
@@ -314,7 +311,6 @@ static int ls2010_init_framework(struct udevice *dev,
 				    ls2010_clk_names[i], ret);
 			goto err_framework;
 		}
-		plat->clk_obtained[i] = true;
 	}
 
 	for (i = 0; i < LS2010_SDHCI_CLK_COUNT; i++) {
@@ -429,6 +425,25 @@ err_framework:
 	return ret;
 }
 
+static void ls2010_restore_pipe(struct ls2010_sdhci_plat *plat, u32 tx_cfg,
+				u32 tap, u32 ctrl)
+{
+	int ret;
+
+	ret = regmap_write(plat->pipe, LS2010_PIPE_TX_CFG, tx_cfg);
+	if (ret) {
+		log_warning("ls2010 sdhci: restore PIPE_TX_CFG failed: %d\n", ret);
+	}
+	ret = regmap_write(plat->pipe, LS2010_PIPE_TAP, tap);
+	if (ret) {
+		log_warning("ls2010 sdhci: restore PIPE_TAP failed: %d\n", ret);
+	}
+	ret = regmap_write(plat->pipe, LS2010_PIPE_CTRL, ctrl);
+	if (ret) {
+		log_warning("ls2010 sdhci: restore PIPE_CTRL failed: %d\n", ret);
+	}
+}
+
 static int ls2010_load_clk(struct sdhci_host *host,
 			   struct ls2010_sdhci_plat *plat, u32 clk)
 {
@@ -438,6 +453,8 @@ static int ls2010_load_clk(struct sdhci_host *host,
 	struct ls2010_clk_state old_tx, old_rx;
 	ulong rate;
 	u32 base_hz, rx_hz, tx_cfg, tap;
+	u32 old_tx_cfg = 0, old_tap = 0, old_ctrl = 0;
+	bool pipe_saved = false;
 	int ret;
 
 	ret = ls2010_capture_clk(tx, plat->clk_enabled[LS2010_SDHCI_CLK_TX],
@@ -450,6 +467,19 @@ static int ls2010_load_clk(struct sdhci_host *host,
 	if (ret) {
 		return ret;
 	}
+	ret = regmap_read(plat->pipe, LS2010_PIPE_TX_CFG, &old_tx_cfg);
+	if (ret) {
+		return ret;
+	}
+	ret = regmap_read(plat->pipe, LS2010_PIPE_TAP, &old_tap);
+	if (ret) {
+		return ret;
+	}
+	ret = regmap_read(plat->pipe, LS2010_PIPE_CTRL, &old_ctrl);
+	if (ret) {
+		return ret;
+	}
+	pipe_saved = true;
 
 	if (plat->clk_enabled[LS2010_SDHCI_CLK_TX]) {
 		ret = clk_disable(tx);
@@ -549,14 +579,12 @@ static int ls2010_load_clk(struct sdhci_host *host,
 		goto err_restore;
 	}
 
-	if (plat->last_rate != base_hz) {
-		plat->last_rate = base_hz;
-		log_debug("ls2010 sdhci: tx=%u rx=%u tx_cfg=0x%08x tap=0x%08x\n",
-			  base_hz, rx_hz, gear->tx_cfg, gear->tap);
-	}
 	return 0;
 
 err_restore:
+	if (pipe_saved) {
+		ls2010_restore_pipe(plat, old_tx_cfg, old_tap, old_ctrl);
+	}
 	ls2010_restore_clk(tx, &old_tx, &plat->clk_enabled[LS2010_SDHCI_CLK_TX]);
 	ls2010_restore_clk(rx, &old_rx, &plat->clk_enabled[LS2010_SDHCI_CLK_RX]);
 	return ret;
@@ -576,6 +604,13 @@ static void ls2010_sdhci_set_clock(struct sdhci_host *host, u32 div_arg)
 		sdhci_writew(host, 0, SDHCI_CLOCK_CONTROL);
 		sdhci_writew(host, SDHCI_CLOCK_INT_EN |
 			     LS2010_CLOCK_PLL_EN, SDHCI_CLOCK_CONTROL);
+		ret = wait_for_bit_le16(host->ioaddr + SDHCI_CLOCK_CONTROL,
+					SDHCI_CLOCK_INT_STABLE, true,
+					LS2010_CLOCK_STABLE_TIMEOUT_MS, false);
+		if (ret) {
+			log_warning("ls2010 sdhci: internal clock not stable\n");
+			break;
+		}
 		ret = ls2010_load_clk(host, plat, clk);
 		if (ret) {
 			sdhci_writew(host, SDHCI_CLOCK_INT_EN,

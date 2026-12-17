@@ -53,8 +53,10 @@ properties:
   pinctrl-0: true
 
   max-frequency:
+    description:
+      Maximum SD clock in Hz. The LS2010 supports legacy 25 MHz and
+      high-speed SDR 50 MHz; HS200 is not supported.
     $ref: /schemas/types.yaml#/definitions/uint32
-
   sdhci-caps-mask:
     $ref: /schemas/types.yaml#/definitions/uint32-array
     minItems: 2
@@ -82,7 +84,15 @@ properties:
   linkedsemi,pipe-sys:
     $ref: /schemas/types.yaml#/definitions/phandle
 
+  vqmmc-supply:
+    description:
+      Optional fixed 1.8V I/O supply phandle. The LS2010 eMMC I/O
+      domain is hardwired to 1.8V, so no voltage switching is done.
+    $ref: /schemas/types.yaml#/definitions/phandle
+
   linkedsemi,io-fixed-1v8:
+    description:
+      Board quirk stating that the eMMC I/O domain is fixed at 1.8V.
     type: boolean
 
   status: true
