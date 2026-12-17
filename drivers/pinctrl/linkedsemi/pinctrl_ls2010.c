@@ -2319,12 +2319,6 @@ static int ls2010_pinctrl_probe(struct udevice *dev)
 {
 	struct ls2010_pinctrl_priv *priv = dev_get_priv(dev);
 
-	if (dev_read_addr_name(dev, "cpu1-sys") == FDT_ADDR_T_NONE ||
-	    dev_read_addr_name(dev, "cpu0-sys") == FDT_ADDR_T_NONE) {
-		dev_err(dev, "missing cpu sys regs\n");
-		return -EINVAL;
-	}
-
 	priv->ana = syscon_regmap_lookup_by_phandle(dev, "linkedsemi,ana-sys");
 	if (IS_ERR(priv->ana)) {
 		int ret = PTR_ERR(priv->ana);
