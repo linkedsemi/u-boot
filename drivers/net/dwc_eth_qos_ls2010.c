@@ -27,8 +27,6 @@
 #define LS2010_PERIPH_SYS_ETH0_AXI_TOP_BIT	5
 #define LS2010_PERIPH_SYS_ETH0_AHB_TOP_BIT	1
 
-
-
 /* LS2010 SGMII SerDes register and power-up sequence values */
 #define LS2010_SERDES_CTL0			0x58
 #define LS2010_SERDES_CTL1			0x5c
@@ -39,7 +37,6 @@
 #define LS2010_SERDES_CTL0_RELEASE		0x00000302
 #define LS2010_SERDES_PLL_DIV_VAL		0x00036400
 #define LS2010_SERDES_PLL_LOCK			BIT(1)
-
 
 #define LS2010_MAC_PCS_AN_CTRL			0x0e0
 #define LS2010_MAC_PCS_AN_STATUS		0x0e4
@@ -438,7 +435,6 @@ static int ls2010_sgmii_serdes_init(struct ls2010_eth_priv *p)
 	u32 val;
 	int i, ret;
 
-
 	ret = ls2010_regmap_write(p->ana_pipe, LS2010_SERDES_CTL0, 0);
 	if (ret) {
 		return ret;
@@ -496,7 +492,6 @@ static int ls2010_sgmii_top_reset_release(struct ls2010_eth_priv *p)
 
 	return reset_deassert(&p->sgmii_top_rsts[1]);
 }
-
 
 static int ls2010_sgmii_set_speed(struct ls2010_eth_priv *p, int speed)
 {
@@ -597,9 +592,22 @@ static int ls2010_eth_set_muxes(struct ls2010_eth_priv *p)
 	return 0;
 }
 
+static const bool ls2010_eth_shared_clks[LS2010_CLK_COUNT] = {
+	[LS2010_CLK_DDR_AXI_DMC] = true,
+	[LS2010_CLK_DDR_AXI_SRAM] = true,
+	[LS2010_CLK_ANA_PIPE_APB] = true,
+	[LS2010_CLK_PCIE2_PHY_APB] = true,
+};
+
+static bool ls2010_eth_shared_clk_enabled[LS2010_CLK_COUNT];
+
 static bool ls2010_eth_clk_is_shared(int i)
 {
-	return i >= LS2010_CLK_DDR_AXI_DMC && i < LS2010_CLK_COUNT;
+	if (i < 0 || i >= LS2010_CLK_COUNT) {
+		return false;
+	}
+
+	return ls2010_eth_shared_clks[i];
 }
 
 static int ls2010_eth_disable_clks(struct ls2010_eth_priv *p)
@@ -635,8 +643,11 @@ static int ls2010_eth_enable_clks(struct ls2010_eth_priv *p)
 		if (!p->has_clk[i]) {
 			continue;
 		}
-		if (ls2010_eth_clk_is_shared(i) && p->clk_on[i]) {
-			continue;
+		if (ls2010_eth_clk_is_shared(i)) {
+			if (p->clk_on[i] || ls2010_eth_shared_clk_enabled[i]) {
+				p->clk_on[i] = true;
+				continue;
+			}
 		}
 		ret = clk_enable(&p->clks[i]);
 		if (ret) {
@@ -658,6 +669,9 @@ static int ls2010_eth_enable_clks(struct ls2010_eth_priv *p)
 			return ret;
 		}
 		p->clk_on[i] = true;
+		if (ls2010_eth_clk_is_shared(i)) {
+			ls2010_eth_shared_clk_enabled[i] = true;
+		}
 	}
 
 	return 0;
