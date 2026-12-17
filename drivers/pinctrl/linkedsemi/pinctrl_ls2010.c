@@ -23,9 +23,6 @@
 #define LS_ANA_GPYZEEFF_SCHMITT	0x298
 #define LS_ANA_GPYZEEFF_SLEW		0x2bc
 
-#define LS_FUNC1_JTAGMS_EN		0x40
-#define LS_FUNC2_JTAGMS_EN		0x64
-#define LS_JTAGMS_MASK			GENMASK(4, 0)
 
 #define LS_PAD_IE_ABCD			0x134
 #define LS_PAD_REG(type_base, reg_group)	((type_base) + (reg_group) * 0x4)
@@ -43,9 +40,6 @@ struct ls_pin_data {
 	u8 ie_bit;
 };
 
-#define LS_GROUP_FLAG_JTAG_GPIO		BIT(0)
-#define LS_GROUP_FLAG_JTAG_MJTAG	BIT(1)
-#define LS_GROUP_FLAG_JTAG_IDLE		BIT(2)
 #define LS_FUNC_FLAG_I2C		BIT(0)
 #define LS_FUNC_FLAG_EMMC		BIT(1)
 #define LS_FUNC_FLAG_RGMII0		BIT(2)
@@ -88,55 +82,7 @@ static int ls2010_rgmii0_apply(struct udevice *dev, const struct ls_pingroup *gr
 			       const struct ls_pin_function *fn);
 static int ls2010_i2c_apply(struct udevice *dev, const struct ls_pingroup *grp,
 			    const struct ls_pin_function *fn);
-static int ls2010_jtag_apply(struct udevice *dev, const struct ls_pingroup *grp,
-			     const struct ls_pin_function *fn);
 
-static const unsigned int ls_jtagms_pins[] = { 241, 242, 243, 244, 245 };
-
-static const struct ls_pin_data ls_jtagms_mux_gpio[] = {
-	{ .func = 1, .reg_idx = 8, .bit = 0 },
-	{ .func = 1, .reg_idx = 8, .bit = 1 },
-	{ .func = 1, .reg_idx = 8, .bit = 2 },
-	{ .func = 1, .reg_idx = 8, .bit = 3 },
-	{ .func = 1, .reg_idx = 8, .bit = 4 },
-};
-static const struct ls_pin_data ls_jtagms_mux_mjtag[] = {
-	{ .func = 2, .reg_idx = 8, .bit = 0 },
-	{ .func = 2, .reg_idx = 8, .bit = 1 },
-	{ .func = 2, .reg_idx = 8, .bit = 2 },
-	{ .func = 2, .reg_idx = 8, .bit = 3 },
-	{ .func = 2, .reg_idx = 8, .bit = 4 },
-};
-
-static const struct ls_pingroup ls_jtagms_gpio_group = {
-	.name = "jtagms_gpio",
-	.pins = ls_jtagms_pins,
-	.npins = ARRAY_SIZE(ls_jtagms_pins),
-	.mux = ls_jtagms_mux_gpio,
-	.nmux = ARRAY_SIZE(ls_jtagms_mux_gpio),
-	.i2c_mux_bit = 0xff,
-	.flags = LS_GROUP_FLAG_JTAG_GPIO,
-	.apply = ls2010_jtag_apply,
-};
-static const struct ls_pingroup ls_jtagms_mjtag_group = {
-	.name = "jtagms_mjtag",
-	.pins = ls_jtagms_pins,
-	.npins = ARRAY_SIZE(ls_jtagms_pins),
-	.mux = ls_jtagms_mux_mjtag,
-	.nmux = ARRAY_SIZE(ls_jtagms_mux_mjtag),
-	.i2c_mux_bit = 0xff,
-	.flags = LS_GROUP_FLAG_JTAG_MJTAG,
-	.apply = ls2010_jtag_apply,
-};
-
-static const struct ls_pingroup ls_jtagms_idle_group = {
-	.name = "jtagms_idle",
-	.pins = ls_jtagms_pins,
-	.npins = ARRAY_SIZE(ls_jtagms_pins),
-	.i2c_mux_bit = 0xff,
-	.flags = LS_GROUP_FLAG_JTAG_IDLE,
-	.apply = ls2010_jtag_apply,
-};
 
 static const unsigned int ls_i2c0_scl_pins[] = { 164 };
 static const unsigned int ls_i2c0_sda_pins[] = { 165 };
@@ -1052,9 +998,6 @@ static const struct ls_pingroup ls_emmc_rst_n_group =
 #undef LS_PIN_GROUP
 
 static const struct ls_pingroup *ls_pingroups[] = {
-	&ls_jtagms_gpio_group,
-	&ls_jtagms_mjtag_group,
-	&ls_jtagms_idle_group,
 	&ls_i2c0_scl_group,
 	&ls_i2c0_sda_group,
 	&ls_i2c0_scl1_group,
@@ -1208,15 +1151,6 @@ static const struct ls_pingroup *ls_pingroups[] = {
 	&ls_tach14_group,	&ls_tach15_group,
 };
 
-static const struct ls_pingroup * const ls_gpio_func_groups[] = {
-	&ls_jtagms_gpio_group
-};
-static const struct ls_pingroup * const ls_mjtag_func_groups[] = {
-	&ls_jtagms_mjtag_group
-};
-static const struct ls_pingroup * const ls_jtagms_idle_func_groups[] = {
-	&ls_jtagms_idle_group
-};
 static const struct ls_pingroup * const ls_i2c0_func_groups[] = {
 	&ls_i2c0_scl_group,
 	&ls_i2c0_sda_group,
@@ -1631,24 +1565,6 @@ static const struct ls_pingroup * const ls_tach15_func_groups[] = {
 };
 
 static const struct ls_pin_function ls_functions[] = {
-	{
-		.name = "gpio",
-		.groups = ls_gpio_func_groups,
-		.ngroups = ARRAY_SIZE(ls_gpio_func_groups),
-		.ip = -1,
-	},
-	{
-		.name = "mjtag",
-		.groups = ls_mjtag_func_groups,
-		.ngroups = ARRAY_SIZE(ls_mjtag_func_groups),
-		.ip = -1,
-	},
-	{
-		.name = "jtagms_idle",
-		.groups = ls_jtagms_idle_func_groups,
-		.ngroups = ARRAY_SIZE(ls_jtagms_idle_func_groups),
-		.ip = -1,
-	},
 	{
 		.name = "i2c0",
 		.groups = ls_i2c0_func_groups,
@@ -2188,32 +2104,6 @@ static int ls2010_i2c_apply(struct udevice *dev, const struct ls_pingroup *grp,
 	return regmap_update_bits(priv->ana, LS_ANA_I2C_MUX_SEL, mask, mask);
 }
 
-static int ls2010_jtag_apply(struct udevice *dev, const struct ls_pingroup *grp,
-			     const struct ls_pin_function *fn)
-{
-	struct ls2010_pinctrl_priv *priv = dev_get_priv(dev);
-	int ret;
-
-	if (grp->flags & LS_GROUP_FLAG_JTAG_MJTAG) {
-		ret = regmap_update_bits(priv->ana, LS_FUNC2_JTAGMS_EN,
-					 LS_JTAGMS_MASK, LS_JTAGMS_MASK);
-		if (ret) {
-			return ret;
-		}
-		return regmap_update_bits(priv->ana, LS_FUNC1_JTAGMS_EN,
-					  LS_JTAGMS_MASK, 0);
-	}
-	if (grp->flags & LS_GROUP_FLAG_JTAG_GPIO) {
-		ret = regmap_update_bits(priv->ana, LS_FUNC1_JTAGMS_EN,
-					 LS_JTAGMS_MASK, LS_JTAGMS_MASK);
-		if (ret) {
-			return ret;
-		}
-		return regmap_update_bits(priv->ana, LS_FUNC2_JTAGMS_EN,
-					  LS_JTAGMS_MASK, 0);
-	}
-	return 0;
-}
 
 static int ls2010_apply_pin_mux(struct ls2010_pinctrl_priv *priv,
 				const struct ls_pin_data *pd)
@@ -2314,11 +2204,6 @@ static int ls2010_pinmux_group_set(struct udevice *dev,
 		ret = grp->apply(dev, grp, fn);
 		if (ret) {
 			return ret;
-		}
-		if (grp->flags & (LS_GROUP_FLAG_JTAG_GPIO |
-				  LS_GROUP_FLAG_JTAG_MJTAG |
-				  LS_GROUP_FLAG_JTAG_IDLE)) {
-			return 0;
 		}
 	}
 

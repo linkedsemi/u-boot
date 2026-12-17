@@ -2,3 +2,7 @@ config PINCTRL_LS2010
 	bool "LinkedSemi LS2010 pin controller"
 	depends on PINCTRL
 	select PINCTRL_GENERIC
+	help
+	  Enable the pin controller driver for the LinkedSemi LS2010 SoC.
+	  It provides pin multiplexing and pad configuration through
+	  the generic pin control framework.
