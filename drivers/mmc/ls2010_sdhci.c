@@ -9,6 +9,7 @@
 #include <dm/pinctrl.h>
 #include <linkedsemi/clk-ls2010.h>
 #include <linkedsemi/ls2010-emmc-regs.h>
+#include <linkedsemi/ls2010-pipe-regs.h>
 #include <linux/delay.h>
 #include <linux/kernel.h>
 #include <log.h>
@@ -28,11 +29,11 @@
 #define LS2010_SETTLE_US		1100
 #define LS2010_CLOCK_STABLE_TIMEOUT_MS	10
 #define LS2010_RELOAD			2
+#define LS2010_RESET_ASSERT_US		20
+#define LS2010_CLK_ENABLE_US		20
+#define LS2010_RESET_RELEASE_US		20
 #define LS2010_TAP_PRELOAD		0x00040080
 
-#define LS2010_PIPE_TX_CFG		0x144
-#define LS2010_PIPE_TAP			0x148
-#define LS2010_PIPE_CTRL		0x14c
 
 #define LS2010_MSHC_CTRL_R		0x508
 #define LS2010_CMD_CONFLICT_CHECK	BIT(0)
@@ -329,7 +330,7 @@ static int ls2010_init_framework(struct udevice *dev,
 			goto err_framework;
 		}
 	}
-	udelay(20);
+	udelay(LS2010_RESET_ASSERT_US);
 
 	ret = ls2010_clk_set_parent(&plat->clks[LS2010_SDHCI_CLK_TX],
 				    "clk_cpll_200m");
@@ -376,7 +377,7 @@ static int ls2010_init_framework(struct udevice *dev,
 		}
 		plat->clk_enabled[i] = true;
 	}
-	udelay(20);
+	udelay(LS2010_CLK_ENABLE_US);
 
 	for (i = 0; i < LS2010_SDHCI_CLK_COUNT; i++) {
 		ret = reset_deassert(&plat->rsts[i]);
@@ -384,7 +385,7 @@ static int ls2010_init_framework(struct udevice *dev,
 			goto err_framework;
 		}
 	}
-	udelay(20);
+	udelay(LS2010_RESET_RELEASE_US);
 
 	ret = ls2010_emmc_stable_set(plat);
 	if (ret) {
