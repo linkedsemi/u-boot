@@ -11,7 +11,8 @@ maintainers:
 
 description: |
   DWMAC glue for the LS2010 RGMII and SGMII Ethernet controllers.
-
+  The RGMII port uses SoC-side TX and RX delay lines with
+  phy-mode "rgmii", leaving the PHY internal delays disabled.
 properties:
   compatible:
     oneOf:
@@ -34,18 +35,23 @@ properties:
   pinctrl-0: true
 
   phy-mode:
+    description:
+      Use "rgmii" for the RGMII port with SoC-side TX and RX delay
+      lines enabled and PHY internal delays disabled.
     enum:
       - rgmii
       - sgmii
-
   phy-handle:
     $ref: /schemas/types.yaml#/definitions/phandle
 
   phy-reset-gpios:
     description:
-      Optional GPIO used to reset the PHYs attached to this MAC.
+      Optional shared board PHY reset GPIO, active low (for example
+      gpio0 pin 250 on the LS2010 EVB). U-Boot board_init looks it up
+      on the ethernet0 alias node, holds the reset asserted for 20 ms
+      and waits 100 ms after release before MDIO access. The property
+      is optional and its absence does not block boot.
     maxItems: 1
-
   max-speed:
     $ref: /schemas/types.yaml#/definitions/uint32
 

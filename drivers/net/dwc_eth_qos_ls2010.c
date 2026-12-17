@@ -24,33 +24,20 @@
 #define LS2010_PERIPH_SYS_ETH_DLY_CTRL		0x64
 #define LS2010_PERIPH_SYS_CRG_AXI_TOP_RST	0x70
 #define LS2010_PERIPH_SYS_CRG_AHB_TOP_RST	0x88
-#define LS2010_PERIPH_SYS_SOFT_RST_N		0x180
-#define LS2010_PERIPH_SYS_SOFT_RST_N_CLR	0x184
-#define LS2010_PERIPH_SYS_CLK_ETH0_RX_SW	0xbc
-#define LS2010_PERIPH_SYS_CLK_ETH0_RX_DIV	0xc0
-#define LS2010_PERIPH_SYS_CLK_ETH0_RMII_CG	0xdc
 #define LS2010_PERIPH_SYS_ETH0_AXI_TOP_BIT	5
 #define LS2010_PERIPH_SYS_ETH0_AHB_TOP_BIT	1
 
 #define LS2010_CPU1_SYS_DDR_SYS_CFG_REG2	0x27c
-#define LS2010_CPU1_SYS_PERIPH_SYS_CFG_REG1	0x28c
-#define LS2010_CPU1_SYS_PERIPH_SYS_CFG_REG4	0x298
 #define LS2010_CPU1_SYS_TOP_SYS_CFG_REG1	0x29c
 #define LS2010_CPU1_SYS_DDR_AXI_DMC_GATE	BIT(12)
 #define LS2010_CPU1_SYS_DDR_AXI_SRAM_GATE	BIT(13)
-#define LS2010_CPU1_SYS_ETH0_AXI_GATE		BIT(16)
-#define LS2010_CPU1_SYS_ETH0_AHB_GATE		BIT(12)
 #define LS2010_CPU1_SYS_ANA_PIPE_APB_GATE	BIT(12)
 #define LS2010_CPU1_SYS_PCIE2_PHY_APB_GATE	BIT(17)
 
 #define LS2010_CPU0_SYS_AHB_TOP_RST		0x158
 #define LS2010_CPU0_SYS_PLL_CPU_TOP_RST		0x160
-#define LS2010_CPU0_SYS_CFG_REG1		0x190
-#define LS2010_CPU0_SYS_CFG_REG2		0x194
 #define LS2010_CPU0_SYS_AHB_TOP_RST_BIT		BIT(2)
 #define LS2010_CPU0_SYS_PLL_CPU_TOP_RST_BIT	BIT(8)
-#define LS2010_CPU0_SYS_SGETH0_AHB_GATE		BIT(13)
-#define LS2010_CPU0_SYS_SGETH0_AXI_GATE		BIT(25)
 
 
 /* LS2010 SGMII SerDes register and power-up sequence values */
@@ -69,6 +56,7 @@
 #define LS2010_MAC_PCS_AN_STATUS		0x0e4
 #define LS2010_MAC_PHYIF_STATUS			0x0f8
 #define LS2010_MAC_PCS_AN_START			0x00001200
+#define LS2010_MAC_PCS_AN_CTRL_MASK		(BIT(12) | BIT(9))
 #define LS2010_MAC_PCS_AN_DONE			BIT(5)
 #define LS2010_MAC_PHYIF_LINK_UP		BIT(19)
 
@@ -77,17 +65,17 @@
 #define LS2010_RGMII_CTRL_OTHER			0x1801c226
 #define LS2010_RGMII_DLY_1000			0x100e
 #define LS2010_RGMII_DLY_OTHER			0x3b
-#define LS2010_RGMII_RX_SRC_PAD			BIT(2)
-#define LS2010_RGMII_SOFT_RST_CLEAR		0x5
-#define LS2010_RGMII_SOFT_RST_RELEASE		0x3f
+#define LS2010_RGMII_CTRL_MASK			(LS2010_RGMII_CTRL_1000 | \
+						 LS2010_RGMII_CTRL_OTHER)
+#define LS2010_RGMII_DLY_MASK			0xffff
 
-/* The LS2010 RGMII0 MAC CSR clock is 200 MHz; CR=6 is the value used by the
- * LS2010 RGMII integration for that CSR clock rate.
- */
-#define LS2010_MDIO_CR_200MHZ			6
+#define LS2010_RGMII_MDIO_CR			6
 #define LS2010_FIFO_SZ				4096
 #define LS2010_PCS_AN_TIMEOUT_MS		1500
 #define LS2010_SERDES_PLL_LOCK_TRIES		20
+#define LS2010_SERDES_RELEASE_DELAY_US		10
+#define LS2010_SERDES_PHY_CLK_READY_US		2500
+#define LS2010_SERDES_POLL_US			1000
 
 #define LS2010_SPEED_125M			125000000UL
 #define LS2010_SPEED_25M			25000000UL
@@ -276,6 +264,43 @@ static void ls2010_eth_free_resets(struct ls2010_eth_priv *p)
 	}
 }
 
+static void ls2010_eth_save_reset_state(struct ls2010_eth_priv *p,
+					int *saved)
+{
+	int i, ret;
+
+	for (i = 0; i < LS2010_RST_COUNT; i++) {
+		saved[i] = -1;
+		if (!p->has_rst[i]) {
+			continue;
+		}
+		ret = reset_status(&p->rsts[i]);
+		if (ret >= 0) {
+			saved[i] = ret;
+		}
+	}
+}
+
+static void ls2010_eth_restore_reset_state(struct ls2010_eth_priv *p,
+					   const int *saved)
+{
+	int i, ret;
+
+	for (i = 0; i < LS2010_RST_COUNT; i++) {
+		if (!p->has_rst[i] || saved[i] < 0) {
+			continue;
+		}
+		if (saved[i]) {
+			ret = reset_assert(&p->rsts[i]);
+		} else {
+			ret = reset_deassert(&p->rsts[i]);
+		}
+		if (ret) {
+			pr_err("ls2010: restore reset %d failed: %d\n", i, ret);
+		}
+	}
+}
+
 static int ls2010_rgmii_hw_init(struct ls2010_eth_priv *p)
 {
 	int ret;
@@ -296,47 +321,12 @@ static int ls2010_rgmii_hw_init(struct ls2010_eth_priv *p)
 		return ret;
 	}
 
-	ret = ls2010_regmap_update_bits(p->cpu1_sys,
-					LS2010_CPU1_SYS_PERIPH_SYS_CFG_REG1,
-					LS2010_CPU1_SYS_ETH0_AXI_GATE,
-					LS2010_CPU1_SYS_ETH0_AXI_GATE);
-	if (ret) {
-		return ret;
-	}
-
-	ret = ls2010_regmap_update_bits(p->cpu1_sys,
-					LS2010_CPU1_SYS_PERIPH_SYS_CFG_REG4,
-					LS2010_CPU1_SYS_ETH0_AHB_GATE,
-					LS2010_CPU1_SYS_ETH0_AHB_GATE);
-	if (ret) {
-		return ret;
-	}
-
-	ret = ls2010_regmap_update_bits(p->cpu1_sys,
-					LS2010_CPU1_SYS_DDR_SYS_CFG_REG2,
-					LS2010_CPU1_SYS_DDR_AXI_DMC_GATE |
-					LS2010_CPU1_SYS_DDR_AXI_SRAM_GATE,
-					LS2010_CPU1_SYS_DDR_AXI_DMC_GATE |
-					LS2010_CPU1_SYS_DDR_AXI_SRAM_GATE);
-	if (ret) {
-		return ret;
-	}
-
-	ret = ls2010_regmap_write(p->periph_sys,
-				  LS2010_PERIPH_SYS_CLK_ETH0_RX_SW,
-				  LS2010_RGMII_RX_SRC_PAD);
-	if (ret) {
-		return ret;
-	}
-
-	ret = ls2010_regmap_write(p->periph_sys,
-				  LS2010_PERIPH_SYS_CLK_ETH0_RX_DIV, 0);
-	if (ret) {
-		return ret;
-	}
-
-	return ls2010_regmap_write(p->periph_sys,
-				   LS2010_PERIPH_SYS_CLK_ETH0_RMII_CG, 1);
+	return ls2010_regmap_update_bits(p->cpu1_sys,
+					 LS2010_CPU1_SYS_DDR_SYS_CFG_REG2,
+					 LS2010_CPU1_SYS_DDR_AXI_DMC_GATE |
+					 LS2010_CPU1_SYS_DDR_AXI_SRAM_GATE,
+					 LS2010_CPU1_SYS_DDR_AXI_DMC_GATE |
+					 LS2010_CPU1_SYS_DDR_AXI_SRAM_GATE);
 }
 
 static int ls2010_clk_set_rate(struct clk *clk, unsigned long rate,
@@ -357,6 +347,7 @@ static int ls2010_clk_set_rate(struct clk *clk, unsigned long rate,
 static int ls2010_rgmii_set_speed(struct ls2010_eth_priv *p, int speed)
 {
 	unsigned long rate;
+	int saved[LS2010_RST_COUNT];
 	u32 ctrl;
 	u32 dly;
 	int ret;
@@ -381,33 +372,41 @@ static int ls2010_rgmii_set_speed(struct ls2010_eth_priv *p, int speed)
 		return -EINVAL;
 	}
 
-	ret = ls2010_regmap_write(p->periph_sys,
-				  LS2010_PERIPH_SYS_SOFT_RST_N_CLR,
-				  LS2010_RGMII_SOFT_RST_CLEAR);
+	ls2010_eth_save_reset_state(p, saved);
+	ret = ls2010_eth_assert_resets(p);
 	if (ret) {
+		ls2010_eth_restore_reset_state(p, saved);
 		return ret;
 	}
 
 	ret = ls2010_clk_set_rate(&p->clks[LS2010_CLK_TX], rate, "tx");
 	if (ret) {
-		return ret;
+		goto err_restore_resets;
 	}
 
-	ret = ls2010_regmap_write(p->periph_sys,
-				  LS2010_PERIPH_SYS_ETH_DLY_CTRL, dly);
+	ret = ls2010_regmap_update_bits(p->periph_sys,
+					LS2010_PERIPH_SYS_ETH_DLY_CTRL,
+					LS2010_RGMII_DLY_MASK, dly);
 	if (ret) {
-		return ret;
+		goto err_restore_resets;
 	}
 
-	ret = ls2010_regmap_write(p->periph_sys,
-				  LS2010_PERIPH_SYS_ETH0_CTRL, ctrl);
+	ret = ls2010_regmap_update_bits(p->periph_sys,
+					LS2010_PERIPH_SYS_ETH0_CTRL,
+					LS2010_RGMII_CTRL_MASK, ctrl);
 	if (ret) {
-		return ret;
+		goto err_restore_resets;
 	}
 
-	return ls2010_regmap_write(p->periph_sys,
-				   LS2010_PERIPH_SYS_SOFT_RST_N,
-				   LS2010_RGMII_SOFT_RST_RELEASE);
+	ret = ls2010_eth_deassert_resets(p);
+	if (ret) {
+		goto err_restore_resets;
+	}
+	return 0;
+
+err_restore_resets:
+	ls2010_eth_restore_reset_state(p, saved);
+	return ret;
 }
 
 static int ls2010_sgmii_serdes_init(struct ls2010_eth_priv *p)
@@ -447,14 +446,14 @@ static int ls2010_sgmii_serdes_init(struct ls2010_eth_priv *p)
 	if (ret) {
 		return ret;
 	}
-	udelay(10);
+	udelay(LS2010_SERDES_RELEASE_DELAY_US);
 	ret = ls2010_regmap_write(p->ana_pipe, LS2010_SERDES_CTL0,
 				  LS2010_SERDES_CTL0_VAL |
 				  LS2010_SERDES_CTL0_RELEASE);
 	if (ret) {
 		return ret;
 	}
-	udelay(2500);
+	udelay(LS2010_SERDES_PHY_CLK_READY_US);
 
 	for (i = 0; i < LS2010_SERDES_PLL_LOCK_TRIES; i++) {
 		ret = regmap_read(p->ana_pipe, LS2010_SERDES_STATUS, &val);
@@ -464,7 +463,7 @@ static int ls2010_sgmii_serdes_init(struct ls2010_eth_priv *p)
 		if (val & LS2010_SERDES_PLL_LOCK) {
 			return 0;
 		}
-		udelay(1000);
+		udelay(LS2010_SERDES_POLL_US);
 	}
 
 	return -ETIMEDOUT;
@@ -473,22 +472,6 @@ static int ls2010_sgmii_serdes_init(struct ls2010_eth_priv *p)
 static int ls2010_sgmii_clock_init(struct ls2010_eth_priv *p)
 {
 	int ret;
-
-	ret = ls2010_regmap_update_bits(p->cpu0_sys,
-					LS2010_CPU0_SYS_CFG_REG1,
-					LS2010_CPU0_SYS_SGETH0_AHB_GATE,
-					LS2010_CPU0_SYS_SGETH0_AHB_GATE);
-	if (ret) {
-		return ret;
-	}
-
-	ret = ls2010_regmap_update_bits(p->cpu0_sys,
-					LS2010_CPU0_SYS_CFG_REG2,
-					LS2010_CPU0_SYS_SGETH0_AXI_GATE,
-					LS2010_CPU0_SYS_SGETH0_AXI_GATE);
-	if (ret) {
-		return ret;
-	}
 
 	ret = ls2010_regmap_update_bits(p->cpu0_sys,
 					LS2010_CPU0_SYS_AHB_TOP_RST,
@@ -845,7 +828,7 @@ static int eqos_remove_resources_ls2010(struct udevice *dev)
 {
 	struct eth_pdata *pdata = dev_get_plat(dev);
 	struct ls2010_eth_priv *p = pdata ? pdata->priv_pdata : NULL;
-	int ret, err;
+	int ret;
 
 	if (!p) {
 		return 0;
@@ -854,16 +837,13 @@ static int eqos_remove_resources_ls2010(struct udevice *dev)
 	ret = ls2010_eth_assert_resets(p);
 	if (ret) {
 		pr_err("ls2010: reset assert failed: %d\n", ret);
-		err = ret;
-	} else {
-		err = 0;
 	}
 	ls2010_eth_release_clks(p);
 	ls2010_eth_pinctrl_idle(dev);
 	ls2010_eth_free_resets(p);
 	pdata->priv_pdata = NULL;
 	free(p);
-	return err;
+	return ret;
 }
 
 static int eqos_start_clks_ls2010(struct udevice *dev)
@@ -956,7 +936,9 @@ static int ls2010_sgmii_pcs_start(struct udevice *dev)
 	u8 __iomem *mac = (u8 __iomem *)eqos->mac_regs;
 	int ret;
 
-	writel(LS2010_MAC_PCS_AN_START, mac + LS2010_MAC_PCS_AN_CTRL);
+	clrsetbits_le32(mac + LS2010_MAC_PCS_AN_CTRL,
+			LS2010_MAC_PCS_AN_CTRL_MASK,
+			LS2010_MAC_PCS_AN_START);
 
 	ret = wait_for_bit_le32(mac + LS2010_MAC_PCS_AN_STATUS,
 				LS2010_MAC_PCS_AN_DONE, true,
@@ -1033,7 +1015,7 @@ static struct eqos_ops eqos_ls2010_ops = {
 
 static const struct eqos_config eqos_ls2010_rgmii_config = {
 	LS2010_EQOS_CONFIG_COMMON,
-	.config_mac_mdio = LS2010_MDIO_CR_200MHZ,
+	.config_mac_mdio = LS2010_RGMII_MDIO_CR,
 };
 
 static const struct eqos_config eqos_ls2010_sgmii_config = {
