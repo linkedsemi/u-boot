@@ -220,22 +220,33 @@ static void ls2010_free_resets(struct ls2010_sdhci_plat *plat, int count)
 	}
 }
 
-static int ls2010_emmc_stable_set(struct ls2010_sdhci_plat *plat)
+static bool ls2010_pipe_lock_warned;
+
+static void ls2010_pipe_lock_check(struct ls2010_sdhci_plat *plat)
 {
-	return regmap_update_bits(plat->pipe, LS2010_EMMC_CTL0,
-				  LS2010_EMMC_SOFT_STABLE_MASK,
-				  LS2010_EMMC_SOFT_STABLE_MASK);
+	u32 reg;
+	int ret;
+
+	ret = regmap_read(plat->pipe, LS2010_PIPE_SYS_CFG_LOCK, &reg);
+	if (ret) {
+		log_warning("ls2010 sdhci: PIPE CFG_LOCK read failed: %d\n", ret);
+		return;
+	}
+	if (!(reg & LS2010_PIPE_SYS_CFG_LOCKED) || ls2010_pipe_lock_warned) {
+		return;
+	}
+	log_warning("ls2010 sdhci: PIPE CFG_LOCK locked 0x%08x\n", reg);
+	ls2010_pipe_lock_warned = true;
 }
 
-static int ls2010_emmc_card_override_set(struct ls2010_sdhci_plat *plat)
+static int ls2010_emmc_soft_signal_set(struct ls2010_sdhci_plat *plat)
 {
 	u32 reg;
 	int ret;
 
 	ret = regmap_update_bits(plat->pipe, LS2010_EMMC_CTL0,
-				 LS2010_EMMC_SOFT_OVERRIDE_MASK,
-				 LS2010_EMMC_SOFT_CARD_DETECT_N |
-				 LS2010_EMMC_SOFT_CARD_WRITE_PROT);
+				 LS2010_EMMC_SOFT_SIGNAL_MASK,
+				 LS2010_EMMC_SOFT_SIGNAL_VALUE);
 	if (ret) {
 		return ret;
 	}
@@ -244,11 +255,11 @@ static int ls2010_emmc_card_override_set(struct ls2010_sdhci_plat *plat)
 	if (ret) {
 		return ret;
 	}
-	if ((reg & LS2010_EMMC_SOFT_OVERRIDE_MASK) !=
-	    (LS2010_EMMC_SOFT_CARD_DETECT_N |
-	     LS2010_EMMC_SOFT_CARD_WRITE_PROT)) {
-		log_warning("ls2010 sdhci: EMMC_CTL0 0x%08x: card override not set\n",
-			    reg);
+	if ((reg & LS2010_EMMC_SOFT_SIGNAL_MASK) !=
+	    LS2010_EMMC_SOFT_SIGNAL_VALUE) {
+		log_warning("ls2010 sdhci: EMMC_CTL0 0x%08x expected 0x%08x mask 0x%08x\n",
+			    reg, (u32)LS2010_EMMC_SOFT_SIGNAL_VALUE,
+			    (u32)LS2010_EMMC_SOFT_SIGNAL_MASK);
 		return -EIO;
 	}
 
@@ -297,8 +308,6 @@ static int ls2010_init_framework(struct udevice *dev,
 				 struct ls2010_sdhci_plat *plat)
 {
 	int i, ret;
-	u32 soft_reg;
-
 	ret = pinctrl_select_state(dev, "default");
 	if (ret) {
 		log_warning("ls2010 sdhci: pinctrl default failed: %d\n", ret);
@@ -387,29 +396,10 @@ static int ls2010_init_framework(struct udevice *dev,
 	}
 	udelay(LS2010_RESET_RELEASE_US);
 
-	ret = ls2010_emmc_stable_set(plat);
+	ret = ls2010_emmc_soft_signal_set(plat);
 	if (ret) {
-		log_warning("ls2010 sdhci: EMMC_CTL0 stable set failed: %d\n", ret);
-		goto err_framework;
-	}
-	ret = ls2010_emmc_card_override_set(plat);
-	if (ret) {
-		log_warning("ls2010 sdhci: EMMC_CTL0 card override failed: %d\n",
+		log_warning("ls2010 sdhci: EMMC_CTL0 soft-signal set failed: %d\n",
 			    ret);
-		goto err_framework;
-	}
-
-	ret = regmap_read(plat->pipe, LS2010_EMMC_CTL0, &soft_reg);
-	if (ret) {
-		log_warning("ls2010 sdhci: EMMC_CTL0 read failed: %d\n", ret);
-		goto err_framework;
-	}
-	if ((soft_reg & LS2010_EMMC_SOFT_SIGNAL_MASK) !=
-	    LS2010_EMMC_SOFT_SIGNAL_VALUE) {
-		log_warning("ls2010 sdhci: EMMC_CTL0 soft-signal readback 0x%08x expected 0x%08x mask 0x%08x\n",
-			    soft_reg, (u32)LS2010_EMMC_SOFT_SIGNAL_VALUE,
-			    (u32)LS2010_EMMC_SOFT_SIGNAL_MASK);
-		ret = -EIO;
 		goto err_framework;
 	}
 
@@ -730,6 +720,8 @@ static int ls2010_sdhci_probe(struct udevice *dev)
 		return PTR_ERR(pipe);
 	}
 	plat->pipe = pipe;
+
+	ls2010_pipe_lock_check(plat);
 
 	ret = ls2010_init_framework(dev, plat);
 	if (ret) {
