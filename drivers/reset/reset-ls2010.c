@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0+
 #include <asm/io.h>
 #include <dm.h>
+#include <dm/device_compat.h>
 #include <dt-bindings/reset/linkedsemi,ls2010.h>
 #include <linux/bitops.h>
 #include <reset-uclass.h>
@@ -206,10 +207,17 @@ static int ls2010_reset_probe(struct udevice *dev)
 	if (!desc)
 		return -ENODEV;
 	priv->base = dev_remap_addr_index(dev, 0);
-	if (!priv->base)
+	if (!priv->base) {
+		dev_err(dev, "failed to map reset base register\n");
 		return -ENOMEM;
-	if (desc == &ls2010_pipe_reset)
+	}
+	if (desc == &ls2010_pipe_reset) {
 		priv->base_top = dev_remap_addr_index(dev, 1);
+		if (!priv->base_top) {
+			dev_err(dev, "failed to map pipe reset top register\n");
+			return -ENOMEM;
+		}
+	}
 	priv->desc = desc;
 	return 0;
 }
