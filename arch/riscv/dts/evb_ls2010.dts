@@ -364,7 +364,6 @@
 			gpio-controller;
 			#gpio-cells = <2>;
 			ngpios = <254>;
-			linkedsemi,pinmux-syscon = <&ana_pinctrl_syscon>;
 			status = "okay";
 		};
 
@@ -383,14 +382,16 @@
 				 <&clk_periph LS2010_CLK_PERIPH_ETH0_AHB>,
 				 <&clk_periph LS2010_CLK_PERIPH_ETH0_TX>,
 				 <&clk_periph LS2010_CLK_PERIPH_ETH0_RX>,
-				 <&clk_periph LS2010_CLK_PERIPH_ETH0_RMII_REF>;
-			clock-names = "stmmaceth", "pclk", "tx", "rx", "rmii";
+				 <&clk_periph LS2010_CLK_PERIPH_ETH0_RMII_REF>,
+				 <&clk_cpu1 LS2010_CLK_CPU1_DDR_AXI_DMC>,
+				 <&clk_cpu1 LS2010_CLK_CPU1_DDR_AXI_SRAM>;
+			clock-names = "stmmaceth", "pclk", "tx", "rx", "rmii",
+				      "ddr-axi-dmc", "ddr-axi-sram";
 			resets = <&rst_periph LS2010_PERIPH_RESET_ETH0_TX>,
 				 <&rst_periph LS2010_PERIPH_RESET_ETH0_RX>,
 				 <&rst_periph LS2010_PERIPH_RESET_ETH0_RMII>;
 			reset-names = "tx", "rx", "rmii";
 			linkedsemi,periph-sys = <&periph_syscon>;
-			linkedsemi,cpu1-sys = <&cpu1_syscon>;
 			status = "okay";
 
 			mdio {
@@ -421,16 +422,20 @@
 				 <&clk_cpu1 LS2010_CLK_CPU1_SGETH0_TX>,
 				 <&clk_cpu1 LS2010_CLK_CPU1_SGETH0_RX>,
 				 <&clk_cpu1 LS2010_CLK_CPU1_SGETH0_125_TX>,
-				 <&clk_cpu1 LS2010_CLK_CPU1_SGETH0_125_RX>;
+				 <&clk_cpu1 LS2010_CLK_CPU1_SGETH0_125_RX>,
+				 <&clk_cpu1 LS2010_CLK_CPU1_ANA_PIPE_APB>,
+				 <&clk_cpu1 LS2010_CLK_CPU1_PCIE2_PHY_APB>;
 			clock-names = "stmmaceth", "pclk", "tx", "rx",
-				      "tx125", "rx125";
+				      "tx125", "rx125", "ana-pipe-apb",
+				      "pcie2-phy-apb";
 			resets = <&rst_cpu1 LS2010_CPU1_RESET_SGETH0_TX>,
 				 <&rst_cpu1 LS2010_CPU1_RESET_SGETH0_RX>,
 				 <&rst_cpu1 LS2010_CPU1_RESET_SGETH0_TX125>,
-				 <&rst_cpu1 LS2010_CPU1_RESET_SGETH0_RX125>;
-			reset-names = "tx", "rx", "tx125", "rx125";
-			linkedsemi,cpu1-sys = <&cpu1_syscon>;
-			linkedsemi,cpu0-sys = <&cpu0_syscon>;
+				 <&rst_cpu1 LS2010_CPU1_RESET_SGETH0_RX125>,
+				 <&rst_cpu0 LS2010_CPU0_RESET_SGETH0_AHB_TOP>,
+				 <&rst_cpu0 LS2010_CPU0_RESET_SGETH0_PLL_TOP>;
+			reset-names = "tx", "rx", "tx125", "rx125",
+				      "ahb-top", "pll-top";
 			linkedsemi,ana-sys = <&ana_syscon>;
 			linkedsemi,pcie2-phy-sys = <&pcie2_phy_syscon>;
 			status = "okay";
