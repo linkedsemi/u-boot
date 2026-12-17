@@ -11,9 +11,16 @@
 int board_init(void)
 {
 	struct gpio_desc phy_reset;
+	ofnode node;
 	int ret;
 
-	ret = gpio_request_by_name_nodev(ofnode_root(), "phy-reset-gpios", 0,
+	node = ofnode_path("ethernet0");
+	if (!ofnode_valid(node)) {
+		pr_err("ls2010: ethernet0 node not found\n");
+		return -ENODEV;
+	}
+
+	ret = gpio_request_by_name_nodev(node, "phy-reset-gpios", 0,
 					 &phy_reset, GPIOD_IS_OUT);
 	if (ret) {
 		pr_err("ls2010: phy reset gpio request failed: %d\n", ret);

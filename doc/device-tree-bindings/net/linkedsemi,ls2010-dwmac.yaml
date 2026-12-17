@@ -41,6 +41,11 @@ properties:
   phy-handle:
     $ref: /schemas/types.yaml#/definitions/phandle
 
+  phy-reset-gpios:
+    description:
+      Optional GPIO used to reset the PHYs attached to this MAC.
+    maxItems: 1
+
   max-speed:
     $ref: /schemas/types.yaml#/definitions/uint32
 

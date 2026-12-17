@@ -11,7 +11,6 @@
 	compatible = "linkedsemi,bmc";
 	#address-cells = <2>;
 	#size-cells = <2>;
-	phy-reset-gpios = <&gpio0 250 GPIO_ACTIVE_LOW>;
 	fixed_clk_core: fixed-clock-core {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
@@ -377,6 +376,7 @@
 			pinctrl-0 = <&rgmii0_default>;
 			phy-mode = "rgmii";
 			phy-handle = <&phy0>;
+			phy-reset-gpios = <&gpio0 250 GPIO_ACTIVE_LOW>;
 			max-speed = <1000>;
 			clocks = <&clk_periph LS2010_CLK_PERIPH_ETH0_AXI>,
 				 <&clk_periph LS2010_CLK_PERIPH_ETH0_AHB>,
