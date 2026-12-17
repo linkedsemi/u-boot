@@ -18,10 +18,11 @@
 	};
 	chosen {
 		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl debug";
-		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl ignore_loglevel dyndbg=\"file drivers/usb/host/xhci* +p; file drivers/usb/core/hub.c +p; file drivers/net/ethernet/stmicro/stmmac* +p;\"";
-		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl ignore_loglevel dyndbg=\"file drivers/mmc/host/sdhci* +p; file drivers/mmc/core/core.c +p; file drivers/dma/* +p; file kernel/dma/* +p; file drivers/spi/spi-dw* +p;\"";
-		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl ignore_loglevel sdhci.debug_quirks=0x02000060 dyndbg=\"file drivers/net/ethernet/stmicro/stmmac* +p;\"";
-		bootargs = "earlycon console=ttyS0,115200 norandmaps no4lvl ignore_loglevel ";
+		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl debug";
+		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl loglevel=8 ignore_loglevel dyndbg=\"file drivers/usb/host/xhci* +p; file drivers/usb/core/hub.c +p; file drivers/net/ethernet/stmicro/stmmac* +p;\"";
+		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl loglevel=8 ignore_loglevel dyndbg=\"file drivers/mmc/host/sdhci* +p; file drivers/mmc/core/core.c +p; file drivers/dma/* +p; file kernel/dma/* +p; file drivers/spi/spi-dw* +p;\"";
+		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl loglevel=8 ignore_loglevel sdhci.debug_quirks=0x02000060 dyndbg=\"file drivers/net/ethernet/stmicro/stmmac* +p;\"";
+		bootargs = "earlycon console=ttyS0,115200 norandmaps no4lvl loglevel=8 ignore_loglevel ";
 		stdout-path = &uart12;
 		// linux,initrd-start = <0x1 0x80000000>;
 		// linux,initrd-end = <0x1 0x83700e00>; //xuantie-rootfs
@@ -70,7 +71,7 @@
 			no-map;
 		};
 		gop0: gop@c4000000 {
-			/* GOP option ROM loaded from ITB by e906; keep reserved with no-map */
+			/* e906 从 ITB 加载的 GOP option ROM，no-map 保留防止被复用 */
 			reg = <0x0 0xc4000000 0x0 0x10000>;
 			no-map;
 		};
@@ -467,7 +468,7 @@
 			reset-names = "axi", "ahb", "core", "tm", "tx", "rx";
 			pinctrl-names = "default";
 			pinctrl-0 = <&emmc_default>;
-			max-frequency = <52000000>;
+			max-frequency = <50000000>;
 			sdhci-caps-mask = <0x00000002 0x18500000>;
 			linkedsemi,pipe-sys = <&pipe_syscon>;
 			linkedsemi,io-fixed-1v8;
