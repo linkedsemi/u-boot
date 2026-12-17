@@ -8,18 +8,10 @@
 #include <linux/err.h>
 #include <linux/printk.h>
 
-#include "fwspi.h"
-
 int board_init(void)
 {
 	struct gpio_desc phy_reset;
 	int ret;
-
-	ret = evb_ls2010_fwspi_init();
-	if (ret) {
-		pr_err("ls2010: fwspi init failed: %d\n", ret);
-		return ret;
-	}
 
 	ret = gpio_request_by_name_nodev(ofnode_root(), "phy-reset-gpios", 0,
 					 &phy_reset, GPIOD_IS_OUT);
