@@ -96,7 +96,6 @@ properties:
   linkedsemi,periph-sys:
     $ref: /schemas/types.yaml#/definitions/phandle
 
-
   linkedsemi,ana-sys:
     $ref: /schemas/types.yaml#/definitions/phandle
 
