@@ -6,6 +6,11 @@
 #include <linux/bitops.h>
 #include <reset-uclass.h>
 
+struct ls2010_reset_top {
+	u32 off;
+	u32 bit;
+};
+
 struct ls2010_reset_desc {
 	u32 rst_off;
 	u32 rst_mask;
@@ -17,6 +22,9 @@ struct ls2010_reset_desc {
 	u32 pair_count;
 	u32 rst_status_off;
 	bool status;
+	u32 top_id_base;
+	u32 top_count;
+	const struct ls2010_reset_top *top;
 };
 
 struct ls2010_reset_priv {
@@ -34,6 +42,11 @@ struct ls2010_reset_line {
 	bool pair;
 };
 
+static const struct ls2010_reset_top ls2010_cpu0_top_resets[] = {
+	{ .off = 0x158, .bit = 2 },
+	{ .off = 0x160, .bit = 8 },
+};
+
 static const struct ls2010_reset_desc ls2010_cpu0_reset = {
 	.rst_off = 0x120,
 	.rst_mask = GENMASK(26, 0),
@@ -45,6 +58,9 @@ static const struct ls2010_reset_desc ls2010_cpu0_reset = {
 	.pair_count = 4,
 	.rst_status_off = 0x120,
 	.status = true,
+	.top_id_base = 31,
+	.top_count = ARRAY_SIZE(ls2010_cpu0_top_resets),
+	.top = ls2010_cpu0_top_resets,
 };
 
 static const struct ls2010_reset_desc ls2010_cpu1_reset = {
@@ -112,6 +128,19 @@ static int ls2010_reset_resolve(struct ls2010_reset_priv *priv,
 		line->clr_off = 0xbc;
 		line->status_off = 0xbc;
 		line->bit = BIT(1);
+		line->pair = false;
+		return 0;
+	}
+	if (desc->top_count && id >= desc->top_id_base &&
+	    id < desc->top_id_base + desc->top_count) {
+		const struct ls2010_reset_top *top =
+			&desc->top[id - desc->top_id_base];
+
+		line->base = priv->base;
+		line->set_off = top->off;
+		line->clr_off = top->off;
+		line->status_off = top->off;
+		line->bit = BIT(top->bit);
 		line->pair = false;
 		return 0;
 	}
