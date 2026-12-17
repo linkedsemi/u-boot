@@ -60,12 +60,14 @@ struct ls2010_emmc_gear {
 	u32 tap;
 	u32 rx_src;
 	u32 rx_div;
+	bool ddr;
 };
 
 /* eMMC PHY delay-line gears from the LS2010 eMMC bring-up table */
 static const struct ls2010_emmc_gear ls2010_emmc_gears[] = {
-	{  25000000u, 0x02000000u, 0x00000000u, 4u, 0u },
-	{  66666667u, 0x04000000u, 0x00020436u, 2u, 3u },
+	{  25000000u, 0x02000000u, 0x00000000u, 4u, 0u, false },
+	{  66666667u, 0x04000000u, 0x00020436u, 2u, 3u, false },
+	{  50000000u, 0x04000000u, 0x00008436u, 2u, 3u, true },
 };
 
 static const char * const ls2010_clk_names[LS2010_SDHCI_CLK_COUNT] = {
@@ -96,16 +98,22 @@ struct ls2010_sdhci_plat {
 	bool framework_up;
 };
 
-static const struct ls2010_emmc_gear *ls2010_pick_gear(u32 hz)
+static const struct ls2010_emmc_gear *ls2010_pick_gear(u32 hz, bool ddr)
 {
+	const struct ls2010_emmc_gear *best = NULL;
 	size_t i;
 
-	for (i = 0; i < ARRAY_SIZE(ls2010_emmc_gears); i++)
+	for (i = 0; i < ARRAY_SIZE(ls2010_emmc_gears); i++) {
+		if (ls2010_emmc_gears[i].ddr != ddr) {
+			continue;
+		}
 		if (hz <= ls2010_emmc_gears[i].max_hz) {
 			return &ls2010_emmc_gears[i];
 		}
+		best = &ls2010_emmc_gears[i];
+	}
 
-	return &ls2010_emmc_gears[ARRAY_SIZE(ls2010_emmc_gears) - 1];
+	return best;
 }
 
 static void ls2010_vendor_init(struct sdhci_host *host)
@@ -502,7 +510,8 @@ static int ls2010_load_clk(struct sdhci_host *host,
 		goto err_restore;
 	}
 	base_hz = rate;
-	gear = ls2010_pick_gear(base_hz);
+	gear = ls2010_pick_gear(base_hz,
+				host->mmc->selected_mode == MMC_DDR_52);
 
 	if (gear->rx_src == 2u) {
 		ret = ls2010_clk_set_parent(rx, "clk_cpll_200m");
@@ -643,6 +652,9 @@ static int ls2010_sdhci_set_ios_post(struct sdhci_host *host)
 	case MMC_HS:
 	case MMC_HS_52:
 		reg |= SDHCI_CTRL_UHS_SDR25;
+		break;
+	case MMC_DDR_52:
+		reg |= SDHCI_CTRL_UHS_DDR50;
 		break;
 	default:
 		log_warning("ls2010 sdhci: unsupported timing mode %d\n",

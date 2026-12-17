@@ -483,6 +483,7 @@
 			no-sd;
 			no-sdio;
 			cap-mmc-highspeed;
+			mmc-ddr-1_8v;
 			status = "okay";
 		};
 		fwspi: spi@61000000 {
