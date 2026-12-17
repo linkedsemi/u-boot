@@ -118,8 +118,6 @@ struct ls2010_clk_reg_map {
 #define _MG_P(_g, _p)	{ .cg_off = (_g), .parent_name = (_p) }
 #define _MDG_P(_d, _dw, _g, _p)	{ .div_off = (_d), .div_width = (_dw), \
 				  .cg_off = (_g), .parent_name = (_p) }
-#define _MG(_g)		_MG_P(_g, NULL)
-#define _MDG(_d, _dw, _g)	_MDG_P(_d, _dw, _g, NULL)
 #define _MCG(_m, _mw, _g)	_MDGR((_m), (_mw), 0, 0, (_g), NULL)
 #define _NOREG()		_MDGR(0, 0, 0, 0, 0, NULL)
 
@@ -391,7 +389,7 @@ static const struct ls2010_clk_info ls2010_pipe_clk_info[] = {
 static const struct ls2010_clk_domain_data ls2010_cpu0_data = {
 	.clk_info = ls2010_cpu0_clk_info,
 	.nr_clks = ARRAY_SIZE(ls2010_cpu0_clk_info),
-	.nr_ids = LS2010_CLK_CPU0_EDN_APB + 1,
+	.nr_ids = LS2010_CLK_CPU0_I2C15_APB + 1,
 	.name = "cpu0",
 	.domain_idx = LS2010_DOMAIN_CPU0,
 	.gate_base_index = 0,

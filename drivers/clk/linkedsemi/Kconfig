@@ -2,3 +2,7 @@ config CLK_LS2010
 	bool "LinkedSemi LS2010 clock driver"
 	depends on CLK
 	select CLK_CCF
+	help
+	  Enable the clock provider for the LinkedSemi LS2010 SoC.
+	  It models the CPU0, CPU1, DDR, peripheral and pipe clock
+	  domains through the common clock framework.
