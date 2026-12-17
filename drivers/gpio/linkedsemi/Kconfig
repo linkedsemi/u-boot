@@ -1,0 +1,3 @@
+config GPIO_LINKEDSEMI
+	bool "LinkedSemi GPIO driver"
+	depends on DM_GPIO

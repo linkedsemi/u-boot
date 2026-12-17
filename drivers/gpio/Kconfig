@@ -771,4 +771,6 @@ config MPFS_GPIO
 	help
 	  Enable to support the GPIO driver on Polarfire SoC
 
+source "drivers/gpio/linkedsemi/Kconfig"
+
 endif
