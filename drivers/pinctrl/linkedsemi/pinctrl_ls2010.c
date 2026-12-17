@@ -15,8 +15,8 @@
 #define LS_ANA_GPYZEEFF_PU		0x1C0
 #define LS_ANA_GPYZEEFF_PD		0x1E4
 #define LS_ANA_I2C_MUX_SEL		0x2C8
-#define LS_PINMUX_APB_CFG_OFF		0x20
-#define LS_PINMUX_APB_CLK		BIT(14)
+#define LS_CPU1_SYS_TOP_SYS_CFG_REG1	0x29c
+#define LS_CPU1_SYS_PIN_MUX_APB_CLK	BIT(14)
 
 #define LS_ANA_GPYZEEFF_IE_MASK	0x0fff0000
 #define LS_ANA_GPYZEEFF_PU_MASK	0x0ffe0000
@@ -2231,6 +2231,7 @@ static int ls2010_pinctrl_set_state(struct udevice *dev,
 static int ls2010_pinctrl_probe(struct udevice *dev)
 {
 	struct ls2010_pinctrl_priv *priv = dev_get_priv(dev);
+	struct regmap *cpu1_sys;
 	int ret;
 
 	priv->ana = syscon_regmap_lookup_by_phandle(dev, "linkedsemi,ana-sys");
@@ -2240,8 +2241,16 @@ static int ls2010_pinctrl_probe(struct udevice *dev)
 		return ret;
 	}
 
-	ret = regmap_update_bits(priv->ana, LS_PINMUX_APB_CFG_OFF,
-				 LS_PINMUX_APB_CLK, LS_PINMUX_APB_CLK);
+	cpu1_sys = syscon_regmap_lookup_by_phandle(dev, "linkedsemi,cpu1-sys");
+	if (IS_ERR(cpu1_sys)) {
+		ret = PTR_ERR(cpu1_sys);
+		dev_err(dev, "failed to get cpu1 syscon: %d\n", ret);
+		return ret;
+	}
+
+	ret = regmap_update_bits(cpu1_sys, LS_CPU1_SYS_TOP_SYS_CFG_REG1,
+				 LS_CPU1_SYS_PIN_MUX_APB_CLK,
+				 LS_CPU1_SYS_PIN_MUX_APB_CLK);
 	if (ret) {
 		dev_err(dev, "failed to enable pin_mux_apb_clk (%d)\n", ret);
 		return ret;

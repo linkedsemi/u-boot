@@ -22,6 +22,10 @@ properties:
     $ref: /schemas/types.yaml#/definitions/phandle
     description: Phandle to the LS2010 ANA syscon holding the pinmux registers.
 
+  linkedsemi,cpu1-sys:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Phandle to the LS2010 CPU1 syscon holding the pinmux APB clock gate.
+
 patternProperties:
   "^[a-z0-9-]+-(default|sleep|idle)(-state)?$":
     type: object
@@ -37,5 +41,6 @@ patternProperties:
 required:
   - compatible
   - linkedsemi,ana-sys
+  - linkedsemi,cpu1-sys
 
 additionalProperties: false

@@ -250,6 +250,7 @@
 		pinctrl: pinctrl {
 			compatible = "linkedsemi,ls2010-pinctrl";
 			linkedsemi,ana-sys = <&ana_pinctrl_syscon>;
+			linkedsemi,cpu1-sys = <&cpu1_syscon>;
 
 			rgmii0_default: rgmii0-default {
 				groups = "rgmii0_rxck", "rgmii0_rxctl",
