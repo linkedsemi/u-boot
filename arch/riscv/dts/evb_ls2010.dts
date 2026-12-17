@@ -18,7 +18,6 @@
 	};
 	chosen {
 		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl debug";
-		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl debug";
 		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl loglevel=8 ignore_loglevel dyndbg=\"file drivers/usb/host/xhci* +p; file drivers/usb/core/hub.c +p; file drivers/net/ethernet/stmicro/stmmac* +p;\"";
 		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl loglevel=8 ignore_loglevel dyndbg=\"file drivers/mmc/host/sdhci* +p; file drivers/mmc/core/core.c +p; file drivers/dma/* +p; file kernel/dma/* +p; file drivers/spi/spi-dw* +p;\"";
 		//bootargs = "earlycon console=ttyS0,1152000 norandmaps no4lvl loglevel=8 ignore_loglevel sdhci.debug_quirks=0x02000060 dyndbg=\"file drivers/net/ethernet/stmicro/stmmac* +p;\"";
