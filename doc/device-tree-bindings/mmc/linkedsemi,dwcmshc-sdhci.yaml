@@ -7,7 +7,7 @@ $schema: http://devicetree.org/meta-schemas/core.yaml#
 title: Linkedsemi LS2010 DWC MSHC SDHCI Controller
 
 maintainers:
-  - liuhangtao <htliu@linkedsemi.com>
+  - Linkedsemi Software <support@linkedsemi.com>
 
 description: |
   DWC MSHC SDHCI host controller with Linkedsemi LS2010 eMMC clock,
@@ -45,25 +45,47 @@ properties:
       - const: axi
       - const: ahb
       - const: core
-      - const: tx
       - const: tm
+      - const: tx
       - const: rx
 
   pinctrl-names: true
   pinctrl-0: true
 
   max-frequency:
-    maxItems: 1
+    $ref: /schemas/types.yaml#/definitions/uint32
 
   sdhci-caps-mask:
+    $ref: /schemas/types.yaml#/definitions/uint32-array
     minItems: 2
     maxItems: 2
+
+  bus-width:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    enum:
+      - 1
+      - 4
+      - 8
+
+  non-removable:
+    type: boolean
+
+  no-sd:
+    type: boolean
+
+  no-sdio:
+    type: boolean
+
+  cap-mmc-highspeed:
+    type: boolean
 
   linkedsemi,pipe-sys:
     $ref: /schemas/types.yaml#/definitions/phandle
 
   linkedsemi,io-fixed-1v8:
     type: boolean
+
+  status: true
 
 required:
   - compatible
@@ -74,4 +96,4 @@ required:
   - reset-names
   - linkedsemi,pipe-sys
 
-additionalProperties: true
+additionalProperties: false

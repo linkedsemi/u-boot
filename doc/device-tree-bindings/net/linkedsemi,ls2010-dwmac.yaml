@@ -7,16 +7,18 @@ $schema: http://devicetree.org/meta-schemas/core.yaml#
 title: Linkedsemi LS2010 DWMAC Ethernet Controller
 
 maintainers:
-  - liuhangtao <htliu@linkedsemi.com>
+  - Linkedsemi Software <support@linkedsemi.com>
 
 description: |
   DWMAC glue for the LS2010 RGMII and SGMII Ethernet controllers.
 
 properties:
   compatible:
-    enum:
-      - linkedsemi,ls2010-dwmac-rgmii
-      - linkedsemi,ls2010-dwmac-sgmii
+    oneOf:
+      - items:
+          - const: linkedsemi,ls2010-dwmac-rgmii
+      - items:
+          - const: linkedsemi,ls2010-dwmac-sgmii
 
   reg:
     maxItems: 1
@@ -36,10 +38,11 @@ properties:
       - rgmii
       - sgmii
 
-  phy-handle: true
+  phy-handle:
+    $ref: /schemas/types.yaml#/definitions/phandle
 
   max-speed:
-    maxItems: 1
+    $ref: /schemas/types.yaml#/definitions/uint32
 
   clocks:
     minItems: 4
@@ -48,6 +51,15 @@ properties:
   clock-names:
     minItems: 4
     maxItems: 6
+    items:
+      enum:
+        - stmmaceth
+        - pclk
+        - tx
+        - rx
+        - rmii
+        - tx125
+        - rx125
 
   resets:
     minItems: 3
@@ -56,6 +68,13 @@ properties:
   reset-names:
     minItems: 3
     maxItems: 4
+    items:
+      enum:
+        - tx
+        - rx
+        - tx125
+        - rx125
+        - rmii
 
   linkedsemi,periph-sys:
     $ref: /schemas/types.yaml#/definitions/phandle
@@ -72,6 +91,22 @@ properties:
   linkedsemi,pcie2-phy-sys:
     $ref: /schemas/types.yaml#/definitions/phandle
 
+  status: true
+
+patternProperties:
+  "^mdio(@[0-9a-f]+)?$":
+    type: object
+    properties:
+      compatible:
+        const: snps,dwmac-mdio
+      "#address-cells":
+        const: 1
+      "#size-cells":
+        const: 0
+    required:
+      - compatible
+    additionalProperties: true
+
 required:
   - compatible
   - reg
@@ -83,4 +118,26 @@ required:
   - resets
   - reset-names
 
-additionalProperties: true
+allOf:
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: linkedsemi,ls2010-dwmac-rgmii
+    then:
+      required:
+        - linkedsemi,periph-sys
+        - linkedsemi,cpu1-sys
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: linkedsemi,ls2010-dwmac-sgmii
+    then:
+      required:
+        - linkedsemi,cpu1-sys
+        - linkedsemi,cpu0-sys
+        - linkedsemi,ana-sys
+        - linkedsemi,pcie2-phy-sys
+
+additionalProperties: false

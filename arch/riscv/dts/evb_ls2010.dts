@@ -11,7 +11,7 @@
 	compatible = "linkedsemi,bmc";
 	#address-cells = <2>;
 	#size-cells = <2>;
-	phy-reset-gpios = <&gpio0 250 GPIO_ACTIVE_HIGH>;
+	phy-reset-gpios = <&gpio0 250 GPIO_ACTIVE_LOW>;
 	fixed_clk_core: fixed-clock-core {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
@@ -71,7 +71,7 @@
 			no-map;
 		};
 		gop0: gop@c4000000 {
-			/* e906 从 ITB 加载的 GOP option ROM，no-map 保留防止被复用 */
+			/* GOP option ROM loaded from ITB by e906; keep reserved with no-map */
 			reg = <0x0 0xc4000000 0x0 0x10000>;
 			no-map;
 		};
@@ -247,11 +247,8 @@
 			reg-io-width = <4>;
 			status = "okay";
 		};
-		pinctrl: pinctrl@a0003000 {
+		pinctrl: pinctrl {
 			compatible = "linkedsemi,ls2010-pinctrl";
-			reg = <0x0 0x60500000 0x0 0x1000>,
-			      <0x0 0x01300000 0x0 0x1000>;
-			reg-names = "cpu1-sys", "cpu0-sys";
 			linkedsemi,ana-sys = <&ana_pinctrl_syscon>;
 
 			rgmii0_default: rgmii0-default {
@@ -367,6 +364,7 @@
 			gpio-controller;
 			#gpio-cells = <2>;
 			ngpios = <254>;
+			linkedsemi,pinmux-syscon = <&ana_pinctrl_syscon>;
 			status = "okay";
 		};
 
@@ -463,10 +461,10 @@
 			resets = <&rst_pipe LS2010_PIPE_RESET_EMMC_AXI_TOP>,
 				 <&rst_pipe LS2010_PIPE_RESET_EMMC_AHB_TOP>,
 				 <&rst_pipe LS2010_PIPE_RESET_EMMC_CORE>,
-				 <&rst_pipe LS2010_PIPE_RESET_EMMC_TX>,
 				 <&rst_pipe LS2010_PIPE_RESET_EMMC_TM>,
+				 <&rst_pipe LS2010_PIPE_RESET_EMMC_TX>,
 				 <&rst_pipe LS2010_PIPE_RESET_EMMC_RX>;
-			reset-names = "axi", "ahb", "core", "tx", "tm", "rx";
+			reset-names = "axi", "ahb", "core", "tm", "tx", "rx";
 			pinctrl-names = "default";
 			pinctrl-0 = <&emmc_default>;
 			max-frequency = <52000000>;
