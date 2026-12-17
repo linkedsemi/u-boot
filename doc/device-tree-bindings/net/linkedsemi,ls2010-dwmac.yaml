@@ -57,11 +57,11 @@ properties:
 
   clocks:
     minItems: 4
-    maxItems: 6
+    maxItems: 8
 
   clock-names:
     minItems: 4
-    maxItems: 6
+    maxItems: 8
     items:
       enum:
         - stmmaceth
@@ -71,14 +71,18 @@ properties:
         - rmii
         - tx125
         - rx125
+        - ddr-axi-dmc
+        - ddr-axi-sram
+        - ana-pipe-apb
+        - pcie2-phy-apb
 
   resets:
     minItems: 3
-    maxItems: 4
+    maxItems: 6
 
   reset-names:
     minItems: 3
-    maxItems: 4
+    maxItems: 6
     items:
       enum:
         - tx
@@ -86,15 +90,12 @@ properties:
         - tx125
         - rx125
         - rmii
+        - ahb-top
+        - pll-top
 
   linkedsemi,periph-sys:
     $ref: /schemas/types.yaml#/definitions/phandle
 
-  linkedsemi,cpu1-sys:
-    $ref: /schemas/types.yaml#/definitions/phandle
-
-  linkedsemi,cpu0-sys:
-    $ref: /schemas/types.yaml#/definitions/phandle
 
   linkedsemi,ana-sys:
     $ref: /schemas/types.yaml#/definitions/phandle
@@ -138,7 +139,6 @@ allOf:
     then:
       required:
         - linkedsemi,periph-sys
-        - linkedsemi,cpu1-sys
   - if:
       properties:
         compatible:
@@ -146,8 +146,6 @@ allOf:
             const: linkedsemi,ls2010-dwmac-sgmii
     then:
       required:
-        - linkedsemi,cpu1-sys
-        - linkedsemi,cpu0-sys
         - linkedsemi,ana-sys
         - linkedsemi,pcie2-phy-sys
 

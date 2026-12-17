@@ -27,17 +27,6 @@
 #define LS2010_PERIPH_SYS_ETH0_AXI_TOP_BIT	5
 #define LS2010_PERIPH_SYS_ETH0_AHB_TOP_BIT	1
 
-#define LS2010_CPU1_SYS_DDR_SYS_CFG_REG2	0x27c
-#define LS2010_CPU1_SYS_TOP_SYS_CFG_REG1	0x29c
-#define LS2010_CPU1_SYS_DDR_AXI_DMC_GATE	BIT(12)
-#define LS2010_CPU1_SYS_DDR_AXI_SRAM_GATE	BIT(13)
-#define LS2010_CPU1_SYS_ANA_PIPE_APB_GATE	BIT(12)
-#define LS2010_CPU1_SYS_PCIE2_PHY_APB_GATE	BIT(17)
-
-#define LS2010_CPU0_SYS_AHB_TOP_RST		0x158
-#define LS2010_CPU0_SYS_PLL_CPU_TOP_RST		0x160
-#define LS2010_CPU0_SYS_AHB_TOP_RST_BIT		BIT(2)
-#define LS2010_CPU0_SYS_PLL_CPU_TOP_RST_BIT	BIT(8)
 
 
 /* LS2010 SGMII SerDes register and power-up sequence values */
@@ -61,12 +50,26 @@
 #define LS2010_MAC_PHYIF_LINK_UP		BIT(19)
 
 /* LS2010 RGMII interface and delay-line values from the vendor bring-up table */
-#define LS2010_RGMII_CTRL_1000			0x1801c220
-#define LS2010_RGMII_CTRL_OTHER			0x1801c226
+#define LS2010_RGMII_PHY_INTF_SEL_RGMII	(1U << 5)
+#define LS2010_RGMII_PHY_SEL		BIT(9)
+#define LS2010_RGMII_RST_CLK_MASK	(BIT(16) | BIT(15) | BIT(14))
+#define LS2010_RGMII_MAC_SPEED_1000	0
+#define LS2010_RGMII_MAC_SPEED_10_100	(BIT(2) | BIT(1))
+#define LS2010_RGMII_RX_DLY_EN		BIT(27)
+#define LS2010_RGMII_TX_DLY_EN		BIT(28)
+#define LS2010_RGMII_CTRL_COMMON	(LS2010_RGMII_PHY_INTF_SEL_RGMII | \
+					 LS2010_RGMII_PHY_SEL | \
+					 LS2010_RGMII_RST_CLK_MASK | \
+					 LS2010_RGMII_RX_DLY_EN | \
+					 LS2010_RGMII_TX_DLY_EN)
+#define LS2010_RGMII_CTRL_1000		(LS2010_RGMII_CTRL_COMMON | \
+					 LS2010_RGMII_MAC_SPEED_1000)
+#define LS2010_RGMII_CTRL_OTHER		(LS2010_RGMII_CTRL_COMMON | \
+					 LS2010_RGMII_MAC_SPEED_10_100)
+#define LS2010_RGMII_CTRL_MASK		(LS2010_RGMII_CTRL_1000 | \
+					 LS2010_RGMII_CTRL_OTHER)
 #define LS2010_RGMII_DLY_1000			0x100e
 #define LS2010_RGMII_DLY_OTHER			0x3b
-#define LS2010_RGMII_CTRL_MASK			(LS2010_RGMII_CTRL_1000 | \
-						 LS2010_RGMII_CTRL_OTHER)
 #define LS2010_RGMII_DLY_MASK			0xffff
 
 #define LS2010_RGMII_MDIO_CR			6
@@ -89,6 +92,10 @@ enum ls2010_clk_id {
 	LS2010_CLK_RMII,
 	LS2010_CLK_TX125,
 	LS2010_CLK_RX125,
+	LS2010_CLK_DDR_AXI_DMC,
+	LS2010_CLK_DDR_AXI_SRAM,
+	LS2010_CLK_ANA_PIPE_APB,
+	LS2010_CLK_PCIE2_PHY_APB,
 	LS2010_CLK_COUNT,
 };
 
@@ -109,6 +116,10 @@ static const char * const ls2010_clk_names[LS2010_CLK_COUNT] = {
 	[LS2010_CLK_RMII] = "rmii",
 	[LS2010_CLK_TX125] = "tx125",
 	[LS2010_CLK_RX125] = "rx125",
+	[LS2010_CLK_DDR_AXI_DMC] = "ddr-axi-dmc",
+	[LS2010_CLK_DDR_AXI_SRAM] = "ddr-axi-sram",
+	[LS2010_CLK_ANA_PIPE_APB] = "ana-pipe-apb",
+	[LS2010_CLK_PCIE2_PHY_APB] = "pcie2-phy-apb",
 };
 
 static const char * const ls2010_rst_names[LS2010_RST_COUNT] = {
@@ -119,11 +130,17 @@ static const char * const ls2010_rst_names[LS2010_RST_COUNT] = {
 	[LS2010_RST_RMII] = "rmii",
 };
 
+#define LS2010_SGMII_TOP_RST_COUNT		2
+
+static const char * const
+ls2010_sgmii_top_rst_names[LS2010_SGMII_TOP_RST_COUNT] = {
+	"ahb-top",
+	"pll-top",
+};
+
 struct ls2010_eth_priv {
 	bool is_sgmii;
 	struct regmap *periph_sys;
-	struct regmap *cpu0_sys;
-	struct regmap *cpu1_sys;
 	struct regmap *ana_pipe;
 	struct regmap *pcie2_phy;
 	struct clk clks[LS2010_CLK_COUNT];
@@ -131,6 +148,8 @@ struct ls2010_eth_priv {
 	bool has_clk[LS2010_CLK_COUNT];
 	bool clk_on[LS2010_CLK_COUNT];
 	bool has_rst[LS2010_RST_COUNT];
+	struct reset_ctl sgmii_top_rsts[LS2010_SGMII_TOP_RST_COUNT];
+	bool has_sgmii_top_rst[LS2010_SGMII_TOP_RST_COUNT];
 };
 
 static struct ls2010_eth_priv *ls2010_eth_get_priv(struct udevice *dev)
@@ -262,6 +281,16 @@ static void ls2010_eth_free_resets(struct ls2010_eth_priv *p)
 			pr_err("ls2010: reset free %d failed: %d\n", i, ret);
 		}
 	}
+	for (i = 0; i < LS2010_SGMII_TOP_RST_COUNT; i++) {
+		if (!p->has_sgmii_top_rst[i]) {
+			continue;
+		}
+		ret = reset_free(&p->sgmii_top_rsts[i]);
+		if (ret) {
+			pr_err("ls2010: top reset free %d failed: %d\n", i, ret);
+		}
+		p->has_sgmii_top_rst[i] = false;
+	}
 }
 
 static void ls2010_eth_save_reset_state(struct ls2010_eth_priv *p,
@@ -321,12 +350,7 @@ static int ls2010_rgmii_hw_init(struct ls2010_eth_priv *p)
 		return ret;
 	}
 
-	return ls2010_regmap_update_bits(p->cpu1_sys,
-					 LS2010_CPU1_SYS_DDR_SYS_CFG_REG2,
-					 LS2010_CPU1_SYS_DDR_AXI_DMC_GATE |
-					 LS2010_CPU1_SYS_DDR_AXI_SRAM_GATE,
-					 LS2010_CPU1_SYS_DDR_AXI_DMC_GATE |
-					 LS2010_CPU1_SYS_DDR_AXI_SRAM_GATE);
+	return ret;
 }
 
 static int ls2010_clk_set_rate(struct clk *clk, unsigned long rate,
@@ -414,14 +438,6 @@ static int ls2010_sgmii_serdes_init(struct ls2010_eth_priv *p)
 	u32 val;
 	int i, ret;
 
-	val = LS2010_CPU1_SYS_ANA_PIPE_APB_GATE |
-	      LS2010_CPU1_SYS_PCIE2_PHY_APB_GATE;
-	ret = ls2010_regmap_update_bits(p->cpu1_sys,
-					LS2010_CPU1_SYS_TOP_SYS_CFG_REG1,
-					val, val);
-	if (ret) {
-		return ret;
-	}
 
 	ret = ls2010_regmap_write(p->ana_pipe, LS2010_SERDES_CTL0, 0);
 	if (ret) {
@@ -469,22 +485,16 @@ static int ls2010_sgmii_serdes_init(struct ls2010_eth_priv *p)
 	return -ETIMEDOUT;
 }
 
-static int ls2010_sgmii_clock_init(struct ls2010_eth_priv *p)
+static int ls2010_sgmii_top_reset_release(struct ls2010_eth_priv *p)
 {
 	int ret;
 
-	ret = ls2010_regmap_update_bits(p->cpu0_sys,
-					LS2010_CPU0_SYS_AHB_TOP_RST,
-					LS2010_CPU0_SYS_AHB_TOP_RST_BIT,
-					LS2010_CPU0_SYS_AHB_TOP_RST_BIT);
+	ret = reset_deassert(&p->sgmii_top_rsts[0]);
 	if (ret) {
 		return ret;
 	}
 
-	return ls2010_regmap_update_bits(p->cpu0_sys,
-					 LS2010_CPU0_SYS_PLL_CPU_TOP_RST,
-					 LS2010_CPU0_SYS_PLL_CPU_TOP_RST_BIT,
-					 LS2010_CPU0_SYS_PLL_CPU_TOP_RST_BIT);
+	return reset_deassert(&p->sgmii_top_rsts[1]);
 }
 
 
@@ -700,21 +710,6 @@ static int eqos_probe_resources_ls2010(struct udevice *dev)
 	}
 
 	if (p->is_sgmii) {
-		p->cpu1_sys = syscon_regmap_lookup_by_phandle(dev,
-							      "linkedsemi,cpu1-sys");
-		if (IS_ERR(p->cpu1_sys)) {
-			pr_err("ls2010: cpu1 syscon missing\n");
-			ret = PTR_ERR(p->cpu1_sys);
-			goto err_free;
-		}
-
-		p->cpu0_sys = syscon_regmap_lookup_by_phandle(dev,
-							      "linkedsemi,cpu0-sys");
-		if (IS_ERR(p->cpu0_sys)) {
-			pr_err("ls2010: cpu0 syscon missing\n");
-			ret = PTR_ERR(p->cpu0_sys);
-			goto err_free;
-		}
 
 		p->ana_pipe = syscon_regmap_lookup_by_phandle(dev,
 							      "linkedsemi,ana-sys");
@@ -740,13 +735,6 @@ static int eqos_probe_resources_ls2010(struct udevice *dev)
 			goto err_free;
 		}
 
-		p->cpu1_sys = syscon_regmap_lookup_by_phandle(dev,
-							      "linkedsemi,cpu1-sys");
-		if (IS_ERR(p->cpu1_sys)) {
-			pr_err("ls2010: cpu1 syscon missing\n");
-			ret = PTR_ERR(p->cpu1_sys);
-			goto err_free;
-		}
 	}
 
 	for (i = 0; i < LS2010_CLK_COUNT; i++) {
@@ -762,6 +750,19 @@ static int eqos_probe_resources_ls2010(struct udevice *dev)
 			break;
 		case LS2010_CLK_TX125:
 		case LS2010_CLK_RX125:
+			if (!p->is_sgmii) {
+				continue;
+			}
+			break;
+
+		case LS2010_CLK_DDR_AXI_DMC:
+		case LS2010_CLK_DDR_AXI_SRAM:
+			if (p->is_sgmii) {
+				continue;
+			}
+			break;
+		case LS2010_CLK_ANA_PIPE_APB:
+		case LS2010_CLK_PCIE2_PHY_APB:
 			if (!p->is_sgmii) {
 				continue;
 			}
@@ -811,6 +812,18 @@ static int eqos_probe_resources_ls2010(struct udevice *dev)
 			continue;
 		}
 		p->has_rst[i] = true;
+	}
+
+	if (p->is_sgmii) {
+		for (i = 0; i < LS2010_SGMII_TOP_RST_COUNT; i++) {
+			ret = ls2010_eth_get_reset(dev,
+						   ls2010_sgmii_top_rst_names[i],
+						   &p->sgmii_top_rsts[i], false);
+			if (ret) {
+				goto err_free;
+			}
+			p->has_sgmii_top_rst[i] = true;
+		}
 	}
 
 	return 0;
@@ -874,7 +887,7 @@ static int eqos_start_clks_ls2010(struct udevice *dev)
 			goto err_disable_clks;
 		}
 
-		ret = ls2010_sgmii_clock_init(p);
+		ret = ls2010_sgmii_top_reset_release(p);
 		if (ret) {
 			goto err_disable_clks;
 		}
