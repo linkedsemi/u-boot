@@ -282,7 +282,9 @@ config RESET_RZG2L_USBPHY_CTRL
 config RESET_LS2010
 	bool "LinkedSemi LS2010 reset driver"
 	depends on DM_RESET
-
+	help
+	  Enable the reset controller driver for the LinkedSemi LS2010
+	  SoC CPU0, CPU1, DDR, peripheral and pipe reset domains.
 
 source "drivers/reset/stm32/Kconfig"
 endmenu
