@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0+
 
 #include <dm.h>
+#include <dm/device.h>
+#include <dm/device-internal.h>
+#include <dm/device_compat.h>
+#include <dm/lists.h>
 #include <clk.h>
 #include <reset.h>
 #include <dm/pinctrl.h>
@@ -49,6 +53,7 @@
 #define LS2010_CPU0_SYS_SGETH0_AXI_GATE		BIT(25)
 
 
+/* LS2010 SGMII SerDes register and power-up sequence values */
 #define LS2010_SERDES_CTL0			0x58
 #define LS2010_SERDES_CTL1			0x5c
 #define LS2010_SERDES_STATUS			0x60
@@ -59,6 +64,7 @@
 #define LS2010_SERDES_PLL_DIV_VAL		0x00036400
 #define LS2010_SERDES_PLL_LOCK			BIT(1)
 
+
 #define LS2010_MAC_PCS_AN_CTRL			0x0e0
 #define LS2010_MAC_PCS_AN_STATUS		0x0e4
 #define LS2010_MAC_PHYIF_STATUS			0x0f8
@@ -66,15 +72,7 @@
 #define LS2010_MAC_PCS_AN_DONE			BIT(5)
 #define LS2010_MAC_PHYIF_LINK_UP		BIT(19)
 
-#define LS2010_MAC_DMA_SYSBUS_MODE		0x1004
-#define LS2010_MAC_MTL_RXQ_DMA_MAP0		0x0c30
-#define LS2010_MAC_DMA_SYSBUS_MODE_VAL		0x0103080e
-#define LS2010_MAC_MTL_RXQ_DMA_MAP0_VAL		0x03020100
-#define LS2010_MDIO_CR_200MHZ			6
-#define LS2010_FIFO_SZ				4096
-#define LS2010_PCS_AN_TIMEOUT_MS		1500
-#define LS2010_SERDES_PLL_LOCK_TRIES		20
-
+/* LS2010 RGMII interface and delay-line values from the vendor bring-up table */
 #define LS2010_RGMII_CTRL_1000			0x1801c220
 #define LS2010_RGMII_CTRL_OTHER			0x1801c226
 #define LS2010_RGMII_DLY_1000			0x100e
@@ -82,6 +80,14 @@
 #define LS2010_RGMII_RX_SRC_PAD			BIT(2)
 #define LS2010_RGMII_SOFT_RST_CLEAR		0x5
 #define LS2010_RGMII_SOFT_RST_RELEASE		0x3f
+
+/* The LS2010 RGMII0 MAC CSR clock is 200 MHz; CR=6 is the value used by the
+ * LS2010 RGMII integration for that CSR clock rate.
+ */
+#define LS2010_MDIO_CR_200MHZ			6
+#define LS2010_FIFO_SZ				4096
+#define LS2010_PCS_AN_TIMEOUT_MS		1500
+#define LS2010_SERDES_PLL_LOCK_TRIES		20
 
 #define LS2010_SPEED_125M			125000000UL
 #define LS2010_SPEED_25M			25000000UL
@@ -135,6 +141,7 @@ struct ls2010_eth_priv {
 	struct clk clks[LS2010_CLK_COUNT];
 	struct reset_ctl rsts[LS2010_RST_COUNT];
 	bool has_clk[LS2010_CLK_COUNT];
+	bool clk_on[LS2010_CLK_COUNT];
 	bool has_rst[LS2010_RST_COUNT];
 };
 
@@ -315,7 +322,19 @@ static int ls2010_rgmii_hw_init(struct ls2010_eth_priv *p)
 }
 
 static int ls2010_clk_set_rate(struct clk *clk, unsigned long rate,
-			       const char *name);
+			       const char *name)
+{
+	ulong ret;
+
+	ret = clk_set_rate(clk, rate);
+	if (IS_ERR_VALUE(ret)) {
+		pr_err("ls2010: set %s rate %lu failed: %ld\n", name, rate,
+		       (long)ret);
+		return (int)ret;
+	}
+
+	return 0;
+}
 
 static int ls2010_rgmii_set_speed(struct ls2010_eth_priv *p, int speed)
 {
@@ -451,20 +470,6 @@ static int ls2010_sgmii_clock_init(struct ls2010_eth_priv *p)
 					 LS2010_CPU0_SYS_PLL_CPU_TOP_RST_BIT);
 }
 
-static int ls2010_clk_set_rate(struct clk *clk, unsigned long rate,
-			       const char *name)
-{
-	ulong ret;
-
-	ret = clk_set_rate(clk, rate);
-	if (IS_ERR_VALUE(ret)) {
-		pr_err("ls2010: set %s rate %lu failed: %ld\n", name, rate,
-		       (long)ret);
-		return (int)ret;
-	}
-
-	return 0;
-}
 
 static int ls2010_sgmii_set_speed(struct ls2010_eth_priv *p, int speed)
 {
@@ -560,13 +565,15 @@ static int ls2010_eth_disable_clks(struct ls2010_eth_priv *p)
 	int i, ret, err = 0;
 
 	for (i = LS2010_CLK_COUNT - 1; i >= 0; i--) {
-		if (!p->has_clk[i])
+		if (!p->has_clk[i] || !p->clk_on[i])
 			continue;
 		ret = clk_disable(&p->clks[i]);
 		if (ret && ret != -ENOSYS) {
 			pr_err("ls2010: clock disable %d failed: %d\n", i, ret);
 			if (!err)
 				err = ret;
+		} else {
+			p->clk_on[i] = false;
 		}
 	}
 
@@ -583,18 +590,48 @@ static int ls2010_eth_enable_clks(struct ls2010_eth_priv *p)
 		ret = clk_enable(&p->clks[i]);
 		if (ret) {
 			for (j = i - 1; j >= 0; j--) {
-				if (!p->has_clk[j])
+				if (!p->has_clk[j] || !p->clk_on[j])
 					continue;
 				err = clk_disable(&p->clks[j]);
 				if (err && err != -ENOSYS)
 					pr_err("ls2010: clock disable %d failed: %d\n",
 					       j, err);
+				else
+					p->clk_on[j] = false;
 			}
 			return ret;
 		}
+		p->clk_on[i] = true;
 	}
 
 	return 0;
+}
+
+static void ls2010_eth_release_clks(struct ls2010_eth_priv *p)
+{
+	int i, ret;
+
+	for (i = 0; i < LS2010_CLK_COUNT; i++) {
+		if (!p->has_clk[i])
+			continue;
+		if (p->clk_on[i]) {
+			ret = clk_release_all(&p->clks[i], 1);
+			if (ret && ret != -ENOSYS)
+				pr_err("ls2010: clock release %d failed: %d\n",
+				       i, ret);
+			p->clk_on[i] = false;
+		}
+		p->has_clk[i] = false;
+	}
+}
+
+static void ls2010_eth_pinctrl_idle(struct udevice *dev)
+{
+	int ret;
+
+	ret = pinctrl_select_state(dev, "idle");
+	if (ret && ret != -ENODEV && ret != -ENOENT)
+		dev_dbg(dev, "ls2010: pinctrl idle state failed: %d\n", ret);
 }
 
 static int eqos_probe_resources_ls2010(struct udevice *dev)
@@ -737,6 +774,8 @@ static int eqos_probe_resources_ls2010(struct udevice *dev)
 	return 0;
 
 err_free:
+	ls2010_eth_pinctrl_idle(dev);
+	ls2010_eth_release_clks(p);
 	ls2010_eth_free_resets(p);
 	pdata->priv_pdata = NULL;
 	free(p);
@@ -759,6 +798,8 @@ static int eqos_remove_resources_ls2010(struct udevice *dev)
 	} else {
 		err = 0;
 	}
+	ls2010_eth_release_clks(p);
+	ls2010_eth_pinctrl_idle(dev);
 	ls2010_eth_free_resets(p);
 	pdata->priv_pdata = NULL;
 	free(p);
@@ -842,19 +883,11 @@ static int eqos_stop_resets_ls2010(struct udevice *dev)
 	return ls2010_eth_assert_resets(p);
 }
 
-static int eqos_start_pcs_ls2010(struct udevice *dev)
+static int ls2010_sgmii_pcs_start(struct udevice *dev)
 {
 	struct eqos_priv *eqos = dev_get_priv(dev);
 	u8 __iomem *mac = (u8 __iomem *)eqos->mac_regs;
 	int ret;
-
-	if (dev_read_phy_mode(dev) != PHY_INTERFACE_MODE_SGMII)
-		return 0;
-
-	writel(LS2010_MAC_DMA_SYSBUS_MODE_VAL,
-	       mac + LS2010_MAC_DMA_SYSBUS_MODE);
-	writel(LS2010_MAC_MTL_RXQ_DMA_MAP0_VAL,
-	       mac + LS2010_MAC_MTL_RXQ_DMA_MAP0);
 
 	writel(LS2010_MAC_PCS_AN_START, mac + LS2010_MAC_PCS_AN_CTRL);
 
@@ -879,15 +912,24 @@ static int eqos_set_tx_clk_speed_ls2010(struct udevice *dev)
 {
 	struct eqos_priv *eqos = dev_get_priv(dev);
 	struct ls2010_eth_priv *p = ls2010_eth_get_priv(dev);
-	int speed;
+	int speed, ret;
 
 	if (!p)
 		return -ENODEV;
 
 	speed = eqos->phy ? eqos->phy->speed : 1000;
 
-	if (p->is_sgmii)
-		return ls2010_sgmii_set_speed(p, speed);
+	if (p->is_sgmii) {
+		ret = ls2010_sgmii_set_speed(p, speed);
+		if (ret)
+			return ret;
+		ret = ls2010_sgmii_pcs_start(dev);
+		if (ret) {
+			ls2010_eth_disable_clks(p);
+			ls2010_eth_assert_resets(p);
+		}
+		return ret;
+	}
 
 	return ls2010_rgmii_set_speed(p, speed);
 }
@@ -908,7 +950,6 @@ static struct eqos_ops eqos_ls2010_ops = {
 	.eqos_set_tx_clk_speed = eqos_set_tx_clk_speed_ls2010,
 	.eqos_get_enetaddr = eqos_null_ops,
 	.eqos_get_tick_clk_rate = NULL,
-	.eqos_start_pcs = eqos_start_pcs_ls2010,
 };
 
 #define LS2010_EQOS_CONFIG_COMMON \
@@ -920,12 +961,55 @@ static struct eqos_ops eqos_ls2010_ops = {
 	.interface = dev_read_phy_mode, \
 	.ops = &eqos_ls2010_ops
 
-struct eqos_config __maybe_unused eqos_ls2010_rgmii_config = {
+static const struct eqos_config eqos_ls2010_rgmii_config = {
 	LS2010_EQOS_CONFIG_COMMON,
 	.config_mac_mdio = LS2010_MDIO_CR_200MHZ,
 };
 
-struct eqos_config __maybe_unused eqos_ls2010_sgmii_config = {
+static const struct eqos_config eqos_ls2010_sgmii_config = {
 	LS2010_EQOS_CONFIG_COMMON,
 	.config_mac_mdio = EQOS_MAC_MDIO_ADDRESS_CR_150_250,
+};
+
+void *eqos_get_driver_data(struct udevice *dev)
+{
+	if (device_is_compatible(dev, "linkedsemi,ls2010-dwmac-sgmii"))
+		return (void *)&eqos_ls2010_sgmii_config;
+
+	if (device_is_compatible(dev, "linkedsemi,ls2010-dwmac-rgmii"))
+		return (void *)&eqos_ls2010_rgmii_config;
+
+	return NULL;
+}
+
+static int ls2010_dwmac_bind(struct udevice *dev)
+{
+	struct driver *drv;
+	struct udevice *child;
+	int ret;
+
+	drv = lists_driver_lookup_name("eth_eqos");
+	if (!drv) {
+		dev_err(dev, "eth_eqos driver not found\n");
+		return -ENOENT;
+	}
+
+	ret = device_bind(dev, drv, dev->name, NULL, dev_ofnode(dev), &child);
+	if (ret)
+		return ret;
+
+	return 0;
+}
+
+static const struct udevice_id ls2010_dwmac_ids[] = {
+	{ .compatible = "linkedsemi,ls2010-dwmac-rgmii" },
+	{ .compatible = "linkedsemi,ls2010-dwmac-sgmii" },
+	{ }
+};
+
+U_BOOT_DRIVER(ls2010_dwmac) = {
+	.name = "ls2010_dwmac",
+	.id = UCLASS_NOP,
+	.of_match = ls2010_dwmac_ids,
+	.bind = ls2010_dwmac_bind,
 };
