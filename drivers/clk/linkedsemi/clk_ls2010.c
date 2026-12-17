@@ -18,6 +18,7 @@
 #include <dm/read.h>
 #include <linkedsemi/clk-ls2010.h>
 #include <linkedsemi/ls2010-emmc-regs.h>
+#include <linkedsemi/ls2010-pipe-regs.h>
 
 #ifdef CONFIG_CLK_AUTO_ID
 #error "ls2010 clock driver requires CONFIG_CLK_AUTO_ID to be disabled"
@@ -43,9 +44,9 @@ DECLARE_GLOBAL_DATA_PTR;
 
 #define LS2010_CPU0_ID_TRANS(id)	((id) + 1)
 #define LS2010_CPU1_ID_TRANS(id)	((id) + 126)
-#define LS2010_DDR_ID_TRANS(id)		((id) + 176)
-#define LS2010_PERIPH_ID_TRANS(id)	((id) + 189)
-#define LS2010_PIPE_ID_TRANS(id)	((id) + 243)
+#define LS2010_DDR_ID_TRANS(id)		((id) + 180)
+#define LS2010_PERIPH_ID_TRANS(id)	((id) + 193)
+#define LS2010_PIPE_ID_TRANS(id)	((id) + 247)
 
 #define LS2010_DOMAIN_CPU0	0
 #define LS2010_DOMAIN_CPU1	1
@@ -79,6 +80,7 @@ struct ls2010_clk_info {
 	u32 flags;
 	u32 gate_reg_offset;
 	u8 gate_bit_idx;
+	bool gate_on_base;
 };
 
 #define LS2010_CLK_SKIP		BIT(0)
@@ -277,6 +279,26 @@ static const struct ls2010_clk_info ls2010_cpu1_clk_info[] = {
 		    "cpu1_sys_pll_cpu_clk", 0x194, 25),
 	LS2010_GATE(LS2010_CLK_CPU1_GDMA1_AXI, "cpu1_gdma1_axi_clk",
 		    "cpu1_sys_pll_cpu_clk", 0x194, 26),
+	[50] = { .id = LS2010_CLK_CPU1_DDR_AXI_DMC,
+		 .name = "cpu1_ddr_axi_dmc_gate_clk",
+		 .parent_name = "cpu1_sys_pll_cpu_clk",
+		 .gate_reg_offset = 0x27c, .gate_bit_idx = 12,
+		 .gate_on_base = true },
+	[51] = { .id = LS2010_CLK_CPU1_DDR_AXI_SRAM,
+		 .name = "cpu1_ddr_axi_sram_gate_clk",
+		 .parent_name = "cpu1_sys_pll_cpu_clk",
+		 .gate_reg_offset = 0x27c, .gate_bit_idx = 13,
+		 .gate_on_base = true },
+	[52] = { .id = LS2010_CLK_CPU1_ANA_PIPE_APB,
+		 .name = "cpu1_ana_pipe_apb_gate_clk",
+		 .parent_name = "cpu1_sys_apb_clk",
+		 .gate_reg_offset = 0x29c, .gate_bit_idx = 12,
+		 .gate_on_base = true },
+	[53] = { .id = LS2010_CLK_CPU1_PCIE2_PHY_APB,
+		 .name = "cpu1_pcie2_phy_apb_gate_clk",
+		 .parent_name = "cpu1_sys_apb_clk",
+		 .gate_reg_offset = 0x29c, .gate_bit_idx = 17,
+		 .gate_on_base = true },
 };
 
 static const struct ls2010_clk_info ls2010_ddr_clk_info[] = {
@@ -398,7 +420,7 @@ static const struct ls2010_clk_domain_data ls2010_cpu0_data = {
 static const struct ls2010_clk_domain_data ls2010_cpu1_data = {
 	.clk_info = ls2010_cpu1_clk_info,
 	.nr_clks = ARRAY_SIZE(ls2010_cpu1_clk_info),
-	.nr_ids = LS2010_CLK_CPU1_GDMA1_AXI + 1,
+	.nr_ids = LS2010_CLK_CPU1_PCIE2_PHY_APB + 1,
 	.name = "cpu1",
 	.domain_idx = LS2010_DOMAIN_CPU1,
 	.gate_base_index = 1,
@@ -534,6 +556,10 @@ static const struct ls2010_clk_reg_map ls2010_cpu1_reg_map[] = {
 	[47] = _NOREG(),
 	[48] = _NOREG(),
 	[49] = _NOREG(),
+	[50] = _NOREG(),
+	[51] = _NOREG(),
+	[52] = _NOREG(),
+	[53] = _NOREG(),
 };
 
 static const struct ls2010_clk_reg_map ls2010_ddr_reg_map[] = {
@@ -1238,7 +1264,9 @@ static int ls2010_register_clock(struct ls2010_clk_priv *priv,
 	if (info->gate_reg_offset) {
 		c = clk_register_gate(NULL, name, info->parent_name,
 				      CLK_SET_RATE_PARENT,
-				      priv->gate_base + info->gate_reg_offset,
+				      (info->gate_on_base ?
+				       priv->base : priv->gate_base) +
+				      info->gate_reg_offset,
 				      info->gate_bit_idx, 0, NULL);
 		if (IS_ERR(c)) {
 			return PTR_ERR(c);
