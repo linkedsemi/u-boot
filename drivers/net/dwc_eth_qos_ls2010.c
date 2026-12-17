@@ -350,7 +350,7 @@ static int ls2010_rgmii_hw_init(struct ls2010_eth_priv *p)
 		return ret;
 	}
 
-	return ret;
+	return 0;
 }
 
 static int ls2010_clk_set_rate(struct clk *clk, unsigned long rate,
@@ -597,12 +597,20 @@ static int ls2010_eth_set_muxes(struct ls2010_eth_priv *p)
 	return 0;
 }
 
+static bool ls2010_eth_clk_is_shared(int i)
+{
+	return i >= LS2010_CLK_DDR_AXI_DMC && i < LS2010_CLK_COUNT;
+}
+
 static int ls2010_eth_disable_clks(struct ls2010_eth_priv *p)
 {
 	int i, ret, err = 0;
 
 	for (i = LS2010_CLK_COUNT - 1; i >= 0; i--) {
 		if (!p->has_clk[i] || !p->clk_on[i]) {
+			continue;
+		}
+		if (ls2010_eth_clk_is_shared(i)) {
 			continue;
 		}
 		ret = clk_disable(&p->clks[i]);
@@ -627,10 +635,16 @@ static int ls2010_eth_enable_clks(struct ls2010_eth_priv *p)
 		if (!p->has_clk[i]) {
 			continue;
 		}
+		if (ls2010_eth_clk_is_shared(i) && p->clk_on[i]) {
+			continue;
+		}
 		ret = clk_enable(&p->clks[i]);
 		if (ret) {
 			for (j = i - 1; j >= 0; j--) {
 				if (!p->has_clk[j] || !p->clk_on[j]) {
+					continue;
+				}
+				if (ls2010_eth_clk_is_shared(j)) {
 					continue;
 				}
 				err = clk_disable(&p->clks[j]);
@@ -655,6 +669,11 @@ static void ls2010_eth_release_clks(struct ls2010_eth_priv *p)
 
 	for (i = 0; i < LS2010_CLK_COUNT; i++) {
 		if (!p->has_clk[i]) {
+			continue;
+		}
+		if (ls2010_eth_clk_is_shared(i)) {
+			p->clk_on[i] = false;
+			p->has_clk[i] = false;
 			continue;
 		}
 		if (p->clk_on[i]) {
