@@ -2085,38 +2085,44 @@ static int ls2010_emmc_apply(struct udevice *dev, const struct ls_pingroup *grp,
 	int b;
 	int ret;
 
-	if (!(fn->flags & LS_FUNC_FLAG_EMMC))
+	if (!(fn->flags & LS_FUNC_FLAG_EMMC)) {
 		return -EINVAL;
+	}
 
 	ret = regmap_update_bits(priv->ana, LS_ANA_GPYZEEFF_IE,
 				 LS_ANA_GPYZEEFF_IE_MASK,
 				 LS_ANA_GPYZEEFF_IE_MASK);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = regmap_update_bits(priv->ana, LS_ANA_GPYZEEFF_PU,
 				 LS_ANA_GPYZEEFF_PU_MASK,
 				 LS_ANA_GPYZEEFF_PU_MASK);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = regmap_update_bits(priv->ana, LS_ANA_GPYZEEFF_PD,
 				 LS_ANA_GPYZEEFF_PD_MASK,
 				 LS_ANA_GPYZEEFF_PD_MASK);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	for (b = 0; b < 3; b++) {
 		ret = regmap_update_bits(priv->ana, LS_DS_REG(b, 6),
 					 LS_ANA_GPYZEEFF_DS_MASK,
 					 LS_ANA_GPYZEEFF_DS_MASK);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
 	ret = regmap_update_bits(priv->ana, LS_ANA_GPYZEEFF_SLEW,
 				 LS_ANA_GPYZEEFF_DS_MASK,
 				 LS_ANA_GPYZEEFF_DS_MASK);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	return regmap_update_bits(priv->ana, LS_ANA_GPYZEEFF_SCHMITT,
 				  LS_ANA_GPYZEEFF_DS_MASK, 0);
 }
@@ -2128,17 +2134,20 @@ static int ls2010_rgmii0_apply(struct udevice *dev, const struct ls_pingroup *gr
 	int b;
 	int ret;
 
-	if (!(fn->flags & LS_FUNC_FLAG_RGMII0))
+	if (!(fn->flags & LS_FUNC_FLAG_RGMII0)) {
 		return -EINVAL;
+	}
 
 	ret = regmap_update_bits(priv->ana, 0xfc, 0x003fc000, 0);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	for (b = 0; b < 4; b++) {
 		ret = regmap_update_bits(priv->ana, LS_DS_REG(b, 4),
 					 0x003fff00, 0x003fff00);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 	return 0;
 }
@@ -2151,15 +2160,17 @@ static int ls2010_i2c_apply(struct udevice *dev, const struct ls_pingroup *grp,
 	int bus = fn->i2c_bus;
 	int ret;
 
-	if (!(fn->flags & LS_FUNC_FLAG_I2C) || bus > 15)
+	if (!(fn->flags & LS_FUNC_FLAG_I2C) || bus > 15) {
 		return -EINVAL;
+	}
 
 	if (grp->i2c_mux_bit != 0xff) {
 		mask = BIT(grp->i2c_mux_bit);
 		ret = regmap_update_bits(priv->ana, LS_ANA_I2C_MUX_SEL, mask,
 					 grp->i2c_mux_val ? mask : 0);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
 	if (bus <= 11) {
@@ -2169,8 +2180,9 @@ static int ls2010_i2c_apply(struct udevice *dev, const struct ls_pingroup *grp,
 		mask = 3u << (2 * (bus - 12));
 		ret = regmap_update_bits(priv->ana, LS_ANA_PAD_IE_2, mask, mask);
 	}
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	mask = BIT(bus);
 	return regmap_update_bits(priv->ana, LS_ANA_I2C_MUX_SEL, mask, mask);
@@ -2185,16 +2197,18 @@ static int ls2010_jtag_apply(struct udevice *dev, const struct ls_pingroup *grp,
 	if (grp->flags & LS_GROUP_FLAG_JTAG_MJTAG) {
 		ret = regmap_update_bits(priv->ana, LS_FUNC2_JTAGMS_EN,
 					 LS_JTAGMS_MASK, LS_JTAGMS_MASK);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 		return regmap_update_bits(priv->ana, LS_FUNC1_JTAGMS_EN,
 					  LS_JTAGMS_MASK, 0);
 	}
 	if (grp->flags & LS_GROUP_FLAG_JTAG_GPIO) {
 		ret = regmap_update_bits(priv->ana, LS_FUNC1_JTAGMS_EN,
 					 LS_JTAGMS_MASK, LS_JTAGMS_MASK);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 		return regmap_update_bits(priv->ana, LS_FUNC2_JTAGMS_EN,
 					  LS_JTAGMS_MASK, 0);
 	}
@@ -2207,10 +2221,12 @@ static int ls2010_apply_pin_mux(struct ls2010_pinctrl_priv *priv,
 	int n;
 	int ret;
 
-	if (pd->func < 1 || pd->func > 5)
+	if (pd->func < 1 || pd->func > 5) {
 		return -EINVAL;
-	if (pd->reg_idx == 8)
+	}
+	if (pd->reg_idx == 8) {
 		return -EINVAL;
+	}
 
 	for (n = 1; n <= 5; n++) {
 		u32 off = LS_FUNC_REG(n, pd->reg_idx);
@@ -2218,15 +2234,17 @@ static int ls2010_apply_pin_mux(struct ls2010_pinctrl_priv *priv,
 		u32 val = n == pd->func ? mask : 0;
 
 		ret = regmap_update_bits(priv->ana, off, mask, val);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 	if (pd->ie_reg) {
 		u32 mask = BIT(pd->ie_bit);
 
 		ret = regmap_update_bits(priv->ana, pd->ie_reg, mask, mask);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 	return 0;
 }
@@ -2239,8 +2257,9 @@ static int ls2010_get_groups_count(struct udevice *dev)
 static const char *ls2010_get_group_name(struct udevice *dev,
 					 unsigned int selector)
 {
-	if (selector >= ARRAY_SIZE(ls_pingroups))
+	if (selector >= ARRAY_SIZE(ls_pingroups)) {
 		return NULL;
+	}
 	return ls_pingroups[selector]->name;
 }
 
@@ -2252,8 +2271,9 @@ static int ls2010_get_functions_count(struct udevice *dev)
 static const char *ls2010_get_function_name(struct udevice *dev,
 					    unsigned int selector)
 {
-	if (selector >= ARRAY_SIZE(ls_functions))
+	if (selector >= ARRAY_SIZE(ls_functions)) {
 		return NULL;
+	}
 	return ls_functions[selector].name;
 }
 
@@ -2268,10 +2288,12 @@ static int ls2010_pinmux_group_set(struct udevice *dev,
 	bool owned = false;
 	int ret;
 
-	if (group_selector >= ARRAY_SIZE(ls_pingroups))
+	if (group_selector >= ARRAY_SIZE(ls_pingroups)) {
 		return -EINVAL;
-	if (func_selector >= ARRAY_SIZE(ls_functions))
+	}
+	if (func_selector >= ARRAY_SIZE(ls_functions)) {
 		return -EINVAL;
+	}
 
 	grp = ls_pingroups[group_selector];
 	fn = &ls_functions[func_selector];
@@ -2290,22 +2312,26 @@ static int ls2010_pinmux_group_set(struct udevice *dev,
 
 	if (grp->apply) {
 		ret = grp->apply(dev, grp, fn);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 		if (grp->flags & (LS_GROUP_FLAG_JTAG_GPIO |
 				  LS_GROUP_FLAG_JTAG_MJTAG |
-				  LS_GROUP_FLAG_JTAG_IDLE))
+				  LS_GROUP_FLAG_JTAG_IDLE)) {
 			return 0;
+		}
 	}
 
 	for (i = 0; i < grp->nmux; i++) {
 		ret = ls2010_apply_pin_mux(priv, &grp->mux[i]);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
-	if (fn->apply)
+	if (fn->apply) {
 		return fn->apply(dev, grp, fn);
+	}
 	return 0;
 }
 

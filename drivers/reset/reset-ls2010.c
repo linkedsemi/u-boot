@@ -91,8 +91,9 @@ static int ls2010_reset_resolve(struct ls2010_reset_priv *priv,
 
 	if (priv->desc == &ls2010_pipe_reset &&
 	    id == LS2010_PIPE_RESET_EMMC_AXI_TOP) {
-		if (!priv->base_top)
+		if (!priv->base_top) {
 			return -ENODEV;
+		}
 		line->base = priv->base_top;
 		line->set_off = 0xac;
 		line->clr_off = 0xac;
@@ -103,8 +104,9 @@ static int ls2010_reset_resolve(struct ls2010_reset_priv *priv,
 	}
 	if (priv->desc == &ls2010_pipe_reset &&
 	    id == LS2010_PIPE_RESET_EMMC_AHB_TOP) {
-		if (!priv->base_top)
+		if (!priv->base_top) {
 			return -ENODEV;
+		}
 		line->base = priv->base_top;
 		line->set_off = 0xbc;
 		line->clr_off = 0xbc;
@@ -123,8 +125,9 @@ static int ls2010_reset_resolve(struct ls2010_reset_priv *priv,
 		line->pair = true;
 		return 0;
 	}
-	if (id >= desc->nr_resets || !(desc->rst_mask & BIT(id)))
+	if (id >= desc->nr_resets || !(desc->rst_mask & BIT(id))) {
 		return -EINVAL;
+	}
 	line->base = priv->base;
 	line->set_off = desc->rst_off;
 	line->clr_off = desc->rst_off;
@@ -142,8 +145,9 @@ static int ls2010_reset_assert(struct reset_ctl *reset_ctl)
 	int ret;
 
 	ret = ls2010_reset_resolve(priv, reset_ctl->id, &line);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	if (line.pair) {
 		writel(line.bit, line.base + line.clr_off);
 		return 0;
@@ -162,8 +166,9 @@ static int ls2010_reset_deassert(struct reset_ctl *reset_ctl)
 	int ret;
 
 	ret = ls2010_reset_resolve(priv, reset_ctl->id, &line);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	if (line.pair) {
 		writel(line.bit, line.base + line.set_off);
 		return 0;
@@ -181,13 +186,16 @@ static int ls2010_reset_status(struct reset_ctl *reset_ctl)
 	u32 val;
 	int ret;
 
-	if (!priv->desc->status)
+	if (!priv->desc->status) {
 		return -EOPNOTSUPP;
+	}
 	ret = ls2010_reset_resolve(priv, reset_ctl->id, &line);
-	if (ret)
+	if (ret) {
 		return ret;
-	if (line.pair)
+	}
+	if (line.pair) {
 		return -EOPNOTSUPP;
+	}
 	val = readl(line.base + line.status_off);
 	return !(val & line.bit);
 }
@@ -204,8 +212,9 @@ static int ls2010_reset_probe(struct udevice *dev)
 	struct ls2010_reset_priv *priv = dev_get_priv(dev);
 
 	desc = (const struct ls2010_reset_desc *)dev_get_driver_data(dev);
-	if (!desc)
+	if (!desc) {
 		return -ENODEV;
+	}
 	priv->base = dev_remap_addr_index(dev, 0);
 	if (!priv->base) {
 		dev_err(dev, "failed to map reset base register\n");

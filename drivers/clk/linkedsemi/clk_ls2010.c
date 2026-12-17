@@ -1049,8 +1049,9 @@ static struct clk *ls2010_lookup_tracked_clk(const char *name)
 	unsigned int i;
 
 	for (i = 0; i < ls2010_tracked_clk_count; i++) {
-		if (!strcmp(ls2010_tracked_clks[i].name, name))
+		if (!strcmp(ls2010_tracked_clks[i].name, name)) {
 			return ls2010_tracked_clks[i].clk;
+		}
 	}
 
 	return NULL;
@@ -1058,10 +1059,12 @@ static struct clk *ls2010_lookup_tracked_clk(const char *name)
 
 static int ls2010_track_clk(const char *name, struct clk *clk)
 {
-	if (ls2010_lookup_tracked_clk(name))
+	if (ls2010_lookup_tracked_clk(name)) {
 		return 0;
-	if (ls2010_tracked_clk_count >= ARRAY_SIZE(ls2010_tracked_clks))
+	}
+	if (ls2010_tracked_clk_count >= ARRAY_SIZE(ls2010_tracked_clks)) {
 		return -ENOSPC;
+	}
 
 	ls2010_tracked_clks[ls2010_tracked_clk_count].name = name;
 	ls2010_tracked_clks[ls2010_tracked_clk_count].clk = clk;
@@ -1073,12 +1076,14 @@ static int ls2010_add_fixed_clk(const char *name, unsigned long rate)
 {
 	struct clk *c;
 
-	if (ls2010_lookup_tracked_clk(name))
+	if (ls2010_lookup_tracked_clk(name)) {
 		return 0;
+	}
 
 	c = clk_register_fixed_rate(NULL, name, rate);
-	if (IS_ERR(c))
+	if (IS_ERR(c)) {
 		return PTR_ERR(c);
+	}
 
 	return ls2010_track_clk(name, c);
 }
@@ -1088,12 +1093,14 @@ static int ls2010_add_factor_clk(const char *name, const char *parent,
 {
 	struct clk *c;
 
-	if (ls2010_lookup_tracked_clk(name))
+	if (ls2010_lookup_tracked_clk(name)) {
 		return 0;
+	}
 
 	c = clk_register_fixed_factor(NULL, name, parent, 0, 1, div);
-	if (IS_ERR(c))
+	if (IS_ERR(c)) {
 		return PTR_ERR(c);
+	}
 
 	return ls2010_track_clk(name, c);
 }
@@ -1104,80 +1111,96 @@ static int ls2010_register_pll_outputs(void)
 	int ret;
 
 	ret = ls2010_add_fixed_clk("clk_xtal_25m", 25000000);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_add_fixed_clk("pad_emmc_sd_clk_i", 25000000);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = ls2010_add_fixed_clk("pad_eth0_rmii_rclki_i",
 				   125 * LS2010_HZ_PER_MHZ);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = ls2010_add_fixed_clk("pad_eth1_rmii_rclki_i",
 				   125 * LS2010_HZ_PER_MHZ);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = ls2010_add_fixed_clk("sgeth0_pipe_clk", 125 * LS2010_HZ_PER_MHZ);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = ls2010_add_fixed_clk("sgeth0_rx_clk", 125 * LS2010_HZ_PER_MHZ);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = ls2010_add_fixed_clk("sgeth1_pipe_clk", 125 * LS2010_HZ_PER_MHZ);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = ls2010_add_fixed_clk("sgeth1_rx_clk", 125 * LS2010_HZ_PER_MHZ);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = ls2010_add_fixed_clk("sgeth2_pipe_clk", 125 * LS2010_HZ_PER_MHZ);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = ls2010_add_fixed_clk("sgeth2_rx_clk", 125 * LS2010_HZ_PER_MHZ);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	for (i = 0; i < ARRAY_SIZE(ls2010_pll_vcos); i++) {
 		ret = ls2010_add_fixed_clk(ls2010_pll_vcos[i].name,
 					   ls2010_pll_vcos[i].rate);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
 	for (i = 0; i < ARRAY_SIZE(ls2010_bpll_outputs); i++) {
 		ret = ls2010_add_factor_clk(ls2010_bpll_outputs[i].name,
 					    "bpll_vco",
 					    ls2010_bpll_outputs[i].div);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
 	for (i = 0; i < ARRAY_SIZE(ls2010_apll_outputs); i++) {
 		ret = ls2010_add_fixed_clk(ls2010_apll_outputs[i].name,
 					   ls2010_apll_outputs[i].rate);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
 	for (i = 0; i < ARRAY_SIZE(ls2010_cpll_outputs); i++) {
 		ret = ls2010_add_fixed_clk(ls2010_cpll_outputs[i].name,
 					   ls2010_cpll_outputs[i].rate);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
 	for (i = 0; i < ARRAY_SIZE(ls2010_dpll_outputs); i++) {
 		ret = ls2010_add_fixed_clk(ls2010_dpll_outputs[i].name,
 					   ls2010_dpll_outputs[i].rate);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
 	for (i = 0; i < ARRAY_SIZE(ls2010_vpll_outputs); i++) {
 		ret = ls2010_add_fixed_clk(ls2010_vpll_outputs[i].name,
 					   ls2010_vpll_outputs[i].rate);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
 	return 0;
@@ -1188,8 +1211,9 @@ static char *ls2010_clk_alloc_name(const char *name, const char *suffix)
 	size_t len = strlen(name) + strlen(suffix) + 1;
 	char *buf = malloc(len);
 
-	if (!buf)
+	if (!buf) {
 		return NULL;
+	}
 
 	snprintf(buf, len, "%s%s", name, suffix);
 	return buf;
@@ -1218,11 +1242,13 @@ static int ls2010_register_clock(struct ls2010_clk_priv *priv,
 				      CLK_SET_RATE_PARENT,
 				      priv->gate_base + info->gate_reg_offset,
 				      info->gate_bit_idx, 0, NULL);
-		if (IS_ERR(c))
+		if (IS_ERR(c)) {
 			return PTR_ERR(c);
+		}
 		ret = ls2010_track_clk(name, c);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 		clk_dm(global_id, c);
 		return 0;
 	}
@@ -1234,8 +1260,9 @@ static int ls2010_register_clock(struct ls2010_clk_priv *priv,
 
 		if (need_suffix) {
 			mux_name = ls2010_clk_alloc_name(name, "_mux");
-			if (!mux_name)
+			if (!mux_name) {
 				return -ENOMEM;
+			}
 			mname = mux_name;
 		} else {
 			mname = name;
@@ -1249,13 +1276,15 @@ static int ls2010_register_clock(struct ls2010_clk_priv *priv,
 			ret = PTR_ERR(c);
 			goto err_free_names;
 		}
-		if (need_suffix)
+		if (need_suffix) {
 			names_published = true;
+		}
 
 		if (!need_suffix) {
 			ret = ls2010_track_clk(name, c);
-			if (ret)
+			if (ret) {
 				return ret;
+			}
 			clk_dm(global_id, c);
 			return 0;
 		}
@@ -1279,8 +1308,9 @@ static int ls2010_register_clock(struct ls2010_clk_priv *priv,
 
 			if (!has_gate) {
 				ret = ls2010_track_clk(name, c);
-				if (ret)
+				if (ret) {
 					return ret;
+				}
 				clk_dm(global_id, c);
 				return 0;
 			}
@@ -1297,8 +1327,9 @@ static int ls2010_register_clock(struct ls2010_clk_priv *priv,
 				goto err_free_names;
 			}
 			ret = ls2010_track_clk(name, c);
-			if (ret)
+			if (ret) {
 				return ret;
+			}
 			clk_dm(global_id, c);
 			return 0;
 		}
@@ -1325,11 +1356,13 @@ static int ls2010_register_clock(struct ls2010_clk_priv *priv,
 					      CLK_SET_RATE_PARENT,
 					      priv->base + rmap->cg_off,
 					      0, 0, NULL);
-			if (IS_ERR(c))
+			if (IS_ERR(c)) {
 				return PTR_ERR(c);
+			}
 			ret = ls2010_track_clk(name, c);
-			if (ret)
+			if (ret) {
 				return ret;
+			}
 			clk_dm(global_id, c);
 			return 0;
 		}
@@ -1338,11 +1371,13 @@ static int ls2010_register_clock(struct ls2010_clk_priv *priv,
 					 priv->base + rmap->div_off,
 					 0, rmap->div_width,
 					 0);
-		if (IS_ERR(c))
+		if (IS_ERR(c)) {
 			return PTR_ERR(c);
+		}
 		ret = ls2010_track_clk(name, c);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 		clk_dm(global_id, c);
 		return 0;
 	} else if (rmap->cg_off) {
@@ -1350,20 +1385,24 @@ static int ls2010_register_clock(struct ls2010_clk_priv *priv,
 				      CLK_SET_RATE_PARENT,
 				      priv->base + rmap->cg_off,
 				      0, 0, NULL);
-		if (IS_ERR(c))
+		if (IS_ERR(c)) {
 			return PTR_ERR(c);
+		}
 		ret = ls2010_track_clk(name, c);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 		clk_dm(global_id, c);
 		return 0;
 	} else {
 		c = clk_register_fixed_rate(NULL, name, info->fixed_rate);
-		if (IS_ERR(c))
+		if (IS_ERR(c)) {
 			return PTR_ERR(c);
+		}
 		ret = ls2010_track_clk(name, c);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 		clk_dm(global_id, c);
 		return 0;
 	}
@@ -1415,8 +1454,9 @@ static int ls2010_domain_init(struct udevice *dev)
 	}
 
 	ret = ls2010_register_pll_outputs();
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	for (i = 0; i < domain->nr_clks; i++) {
 		const struct ls2010_clk_info *clk = &domain->clk_info[i];
@@ -1424,11 +1464,13 @@ static int ls2010_domain_init(struct udevice *dev)
 		const char * const *mparents = NULL;
 		u8 mnum = 0;
 
-		if (!clk->name || (clk->flags & LS2010_CLK_SKIP))
+		if (!clk->name || (clk->flags & LS2010_CLK_SKIP)) {
 			continue;
+		}
 
-		if (ls2010_lookup_tracked_clk(clk->name))
+		if (ls2010_lookup_tracked_clk(clk->name)) {
 			continue;
+		}
 
 		rmap = (reg_map && i < priv->reg_map_count) ?
 		       &reg_map[i] : NULL;
@@ -1447,11 +1489,13 @@ static int ls2010_domain_init(struct udevice *dev)
 			gid = ls2010_id_trans(domain->domain_idx, clk->id);
 			c = clk_register_fixed_rate(NULL, clk->name,
 						    clk->fixed_rate);
-			if (IS_ERR(c))
+			if (IS_ERR(c)) {
 				return PTR_ERR(c);
+			}
 			ret = ls2010_track_clk(clk->name, c);
-			if (ret)
+			if (ret) {
 				return ret;
+			}
 			clk_dm(gid, c);
 			continue;
 		}
@@ -1475,11 +1519,13 @@ static int ls2010_domain_init(struct udevice *dev)
 					      priv->subgate_base +
 					      priv->subgate_axi_off, 16, 0,
 					      NULL);
-			if (IS_ERR(c))
+			if (IS_ERR(c)) {
 				return PTR_ERR(c);
+			}
 			ret = ls2010_track_clk("emmc_axi_clk", c);
-			if (ret)
+			if (ret) {
 				return ret;
+			}
 			clk_dm(LS2010_PIPE_ID_TRANS(LS2010_CLK_PIPE_EMMC_AXI), c);
 		}
 
@@ -1489,11 +1535,13 @@ static int ls2010_domain_init(struct udevice *dev)
 					      priv->subgate_base +
 					      priv->subgate_ahb_off, 12, 0,
 					      NULL);
-			if (IS_ERR(c))
+			if (IS_ERR(c)) {
 				return PTR_ERR(c);
+			}
 			ret = ls2010_track_clk("emmc_ahb_clk", c);
-			if (ret)
+			if (ret) {
 				return ret;
+			}
 			clk_dm(LS2010_PIPE_ID_TRANS(LS2010_CLK_PIPE_EMMC_AHB), c);
 		}
 	}
@@ -1507,8 +1555,9 @@ static int ls2010_clk_probe(struct udevice *dev)
 	const struct ls2010_clk_domain_data *domain;
 
 	domain = (const void *)dev_get_driver_data(dev);
-	if (!domain)
+	if (!domain) {
 		return -ENODEV;
+	}
 
 	priv->domain = domain;
 	priv->base = dev_read_addr_name_ptr(dev, "base");
@@ -1607,25 +1656,30 @@ int ls2010_clk_mux_set_parent(struct clk *clk, const char *parent_name)
 	int ret;
 
 	ret = clk_get_by_id(clk->id, &c);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	while (c && c->dev) {
 		ops = (const struct clk_ops *)device_get_ops(c->dev);
-		if (ops && ops->set_parent)
+		if (ops && ops->set_parent) {
 			break;
+		}
 		c = c->dev->parent ? dev_get_clk_ptr(c->dev->parent) : NULL;
 	}
-	if (!c || !c->dev)
+	if (!c || !c->dev) {
 		return -ENODEV;
+	}
 
 	pclk = ls2010_lookup_tracked_clk(parent_name);
-	if (!pclk)
+	if (!pclk) {
 		return -ENODEV;
+	}
 
 	ret = clk_set_parent(c, pclk);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	c->rate = 0;
 	return 0;
@@ -1638,16 +1692,19 @@ static ulong ls2010_ccf_clk_set_rate(struct clk *clk, unsigned long rate)
 	struct clk *c;
 	int err = clk_get_by_id(clk->id, &c);
 
-	if (err)
+	if (err) {
 		return err;
+	}
 
 	while (c && c->dev) {
 		const struct clk_ops *ops = device_get_ops(c->dev);
 
-		if (!ops)
+		if (!ops) {
 			return -ENOSYS;
-		if (ops->set_rate)
+		}
+		if (ops->set_rate) {
 			return clk_set_rate(c, rate);
+		}
 		c = c->dev->parent ? dev_get_clk_ptr(c->dev->parent) : NULL;
 	}
 

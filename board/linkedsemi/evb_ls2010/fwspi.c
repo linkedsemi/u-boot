@@ -53,14 +53,17 @@ static int evb_ls2010_find_syscon(fdt_addr_t base, struct regmap **map)
 	for (node = ofnode_by_compatible(ofnode_null(), "syscon");
 	     ofnode_valid(node);
 	     node = ofnode_by_compatible(node, "syscon")) {
-		if (ofnode_get_addr(node) != base)
+		if (ofnode_get_addr(node) != base) {
 			continue;
+		}
 		ret = uclass_get_device_by_ofnode(UCLASS_SYSCON, node, &dev);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 		*map = syscon_get_regmap(dev);
-		if (IS_ERR(*map))
+		if (IS_ERR(*map)) {
 			return PTR_ERR(*map);
+		}
 		return 0;
 	}
 
@@ -76,8 +79,9 @@ int evb_ls2010_fwspi_init(void)
 
 	for (i = 0; i < ARRAY_SIZE(maps); i++) {
 		ret = evb_ls2010_find_syscon(fwspi_syscon_bases[i], &maps[i]);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
 	for (i = 0; i < ARRAY_SIZE(fwspi_init_seq); i++) {
@@ -85,8 +89,9 @@ int evb_ls2010_fwspi_init(void)
 
 		ret = regmap_update_bits(maps[rw->map], rw->offset,
 					 rw->mask, rw->value);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
 	return 0;

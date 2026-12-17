@@ -109,8 +109,9 @@ static int ls_gpio_check_offset(struct udevice *dev, unsigned int offset)
 {
 	struct gpio_dev_priv *uc_priv = dev_get_uclass_priv(dev);
 
-	if (offset >= uc_priv->gpio_count)
+	if (offset >= uc_priv->gpio_count) {
 		return -EINVAL;
+	}
 
 	return 0;
 }
@@ -179,11 +180,13 @@ static void ls_gpio_aio_digital_enable(struct ls_gpio_priv *priv,
 {
 	unsigned int aio;
 
-	if (grp != LS_GPIO_AIO_GRP)
+	if (grp != LS_GPIO_AIO_GRP) {
 		return;
+	}
 	if (bit < LS_GPIO_AIO_BIT0 ||
-	    bit >= LS_GPIO_AIO_BIT0 + LS_GPIO_AIO_NR)
+	    bit >= LS_GPIO_AIO_BIT0 + LS_GPIO_AIO_NR) {
 		return;
+	}
 	aio = bit - LS_GPIO_AIO_BIT0;
 	ls_rmw(priv, LS_GPIO_AIO_AE, BIT(LS_GPIO_AIO_AE_BIT0 + aio), 0);
 }
@@ -201,14 +204,16 @@ static u32 ls_pu_reg(unsigned int offset)
 	if (grp == 2) {
 		for (i = 0; i < ARRAY_SIZE(ls_grp2_pu_table); i++) {
 			if (bit >= ls_grp2_pu_table[i].bit_start &&
-			    bit < ls_grp2_pu_table[i].bit_end)
+			    bit < ls_grp2_pu_table[i].bit_end) {
 				return ls_grp2_pu_table[i].reg;
+			}
 		}
 		return LS_GRP2_PU_IL;
 	}
 
-	if (grp <= 1)
+	if (grp <= 1) {
 		return LS_GPIO_PU_BASE + grp * LS_GRP_STRIDE;
+	}
 	return LS_GPIO_PU_BASE + (grp + LS_PU_GRP2_EXTRA) * LS_GRP_STRIDE;
 }
 
@@ -231,10 +236,11 @@ static unsigned int ls_pu_bit(unsigned int offset)
 	if (grp == 2) {
 		for (i = 0; i < ARRAY_SIZE(ls_grp2_pu_table); i++) {
 			if (bit >= ls_grp2_pu_table[i].bit_start &&
-			    bit < ls_grp2_pu_table[i].bit_end)
+			    bit < ls_grp2_pu_table[i].bit_end) {
 				return (bit -
 					ls_grp2_pu_table[i].bit_start) +
 				       ls_grp2_pu_table[i].reg_bit_start;
+			}
 		}
 		return bit;
 	}
@@ -250,8 +256,9 @@ static int ls_gpio_direction_input(struct udevice *dev, unsigned int offset)
 	int ret;
 
 	ret = ls_gpio_check_offset(dev, offset);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ls_pin_to_group(offset, &grp, &bit);
 	ls_rmw(priv, ls_grp_reg(LS_GPIO_OE, grp), BIT(bit), 0);
@@ -268,15 +275,17 @@ static int ls_gpio_direction_output(struct udevice *dev, unsigned int offset,
 	int ret;
 
 	ret = ls_gpio_check_offset(dev, offset);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ls_pin_to_group(offset, &grp, &bit);
 	ls_rmw(priv, ls_grp_reg(LS_GPIO_ODE, grp), BIT(bit), 0);
-	if (value)
+	if (value) {
 		ls_rmw(priv, ls_grp_reg(LS_GPIO_O, grp), 0, BIT(bit));
-	else
+	} else {
 		ls_rmw(priv, ls_grp_reg(LS_GPIO_O, grp), BIT(bit), 0);
+	}
 	ls_gpio_aio_digital_enable(priv, grp, bit);
 	ls_rmw(priv, ls_grp_reg(LS_GPIO_OE, grp), 0, BIT(bit));
 	ls_rmw(priv, ls_grp_reg(LS_GPIO_IE, grp), BIT(bit), 0);
@@ -291,8 +300,9 @@ static int ls_gpio_get_value(struct udevice *dev, unsigned int offset)
 	int ret;
 
 	ret = ls_gpio_check_offset(dev, offset);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ls_pin_to_group(offset, &grp, &bit);
 	return !!(ls_read(priv, ls_grp_reg(LS_GPIO_I, grp)) & BIT(bit));
@@ -306,14 +316,16 @@ static int ls_gpio_set_value(struct udevice *dev, unsigned int offset,
 	int ret;
 
 	ret = ls_gpio_check_offset(dev, offset);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ls_pin_to_group(offset, &grp, &bit);
-	if (value)
+	if (value) {
 		ls_rmw(priv, ls_grp_reg(LS_GPIO_O, grp), 0, BIT(bit));
-	else
+	} else {
 		ls_rmw(priv, ls_grp_reg(LS_GPIO_O, grp), BIT(bit), 0);
+	}
 
 	return 0;
 }
@@ -325,12 +337,14 @@ static int ls_gpio_get_function(struct udevice *dev, unsigned int offset)
 	int ret;
 
 	ret = ls_gpio_check_offset(dev, offset);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ls_pin_to_group(offset, &grp, &bit);
-	if (ls_read(priv, ls_grp_reg(LS_GPIO_OE, grp)) & BIT(bit))
+	if (ls_read(priv, ls_grp_reg(LS_GPIO_OE, grp)) & BIT(bit)) {
 		return GPIOF_OUTPUT;
+	}
 	return GPIOF_INPUT;
 }
 
@@ -343,8 +357,9 @@ static int ls_gpio_set_flags(struct udevice *dev, unsigned int offset,
 	int ret;
 
 	ret = ls_gpio_check_offset(dev, offset);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ls_pin_to_group(offset, &grp, &bit);
 	pu_reg = ls_pu_reg(offset);
@@ -354,18 +369,20 @@ static int ls_gpio_set_flags(struct udevice *dev, unsigned int offset,
 	if (flags & GPIOD_IS_OUT) {
 		int value = !!(flags & GPIOD_IS_OUT_ACTIVE);
 
-		if (flags & GPIOD_OPEN_DRAIN)
+		if (flags & GPIOD_OPEN_DRAIN) {
 			ls_rmw(priv, ls_grp_reg(LS_GPIO_ODE, grp),
 			       0, BIT(bit));
-		else
+		} else {
 			ls_rmw(priv, ls_grp_reg(LS_GPIO_ODE, grp),
 			       BIT(bit), 0);
-		if (value)
+		}
+		if (value) {
 			ls_rmw(priv, ls_grp_reg(LS_GPIO_O, grp),
 			       0, BIT(bit));
-		else
+		} else {
 			ls_rmw(priv, ls_grp_reg(LS_GPIO_O, grp),
 			       BIT(bit), 0);
+		}
 		ls_gpio_aio_digital_enable(priv, grp, bit);
 		ls_rmw(priv, ls_grp_reg(LS_GPIO_OE, grp), 0, BIT(bit));
 		ls_rmw(priv, ls_grp_reg(LS_GPIO_IE, grp), BIT(bit), 0);
@@ -438,8 +455,9 @@ static int ls_gpio_probe(struct udevice *dev)
 	}
 
 	priv->base = dev_read_addr_ptr(dev);
-	if (!priv->base)
+	if (!priv->base) {
 		return -EINVAL;
+	}
 
 	map = syscon_regmap_lookup_by_phandle(dev, "linkedsemi,pinmux-syscon");
 	if (IS_ERR(map)) {
@@ -463,8 +481,9 @@ static int ls_gpio_remove(struct udevice *dev)
 	int ret;
 
 	ret = pinctrl_select_state(dev, "idle");
-	if (ret && ret != -ENODEV && ret != -ENOENT)
+	if (ret && ret != -ENODEV && ret != -ENOENT) {
 		dev_dbg(dev, "failed to select idle pinctrl state: %d\n", ret);
+	}
 	return 0;
 }
 

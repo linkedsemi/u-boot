@@ -101,8 +101,9 @@ static const struct ls2010_emmc_gear *ls2010_pick_gear(u32 hz)
 	size_t i;
 
 	for (i = 0; i < ARRAY_SIZE(ls2010_emmc_gears); i++)
-		if (hz <= ls2010_emmc_gears[i].max_hz)
+		if (hz <= ls2010_emmc_gears[i].max_hz) {
 			return &ls2010_emmc_gears[i];
+		}
 
 	return &ls2010_emmc_gears[ARRAY_SIZE(ls2010_emmc_gears) - 1];
 }
@@ -125,9 +126,10 @@ static int ls2010_clk_set_parent(struct clk *clk, const char *parent)
 	int ret;
 
 	ret = ls2010_clk_mux_set_parent(clk, parent);
-	if (ret)
+	if (ret) {
 		log_warning("ls2010 sdhci: set parent %s for %s failed: %d\n",
 			    parent, clk->dev->name, ret);
+	}
 	return ret;
 }
 
@@ -143,15 +145,17 @@ static int ls2010_capture_clk(struct clk *clk, bool enabled,
 	st->parent_name = NULL;
 	st->rate = clk_get_rate(clk);
 	ret = clk_get_by_id(clk->id, &c);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	while (c && c->dev) {
 		ops = (const struct clk_ops *)device_get_ops(c->dev);
 		if (ops && ops->set_parent) {
 			p = clk_get_parent(c);
-			if (!IS_ERR_OR_NULL(p) && p->dev)
+			if (!IS_ERR_OR_NULL(p) && p->dev) {
 				st->parent_name = p->dev->name;
+			}
 			break;
 		}
 		c = c->dev->parent ? dev_get_clk_ptr(c->dev->parent) : NULL;
@@ -168,30 +172,34 @@ static void ls2010_restore_clk(struct clk *clk,
 
 	if (st->parent_name) {
 		ret = ls2010_clk_set_parent(clk, st->parent_name);
-		if (ret)
+		if (ret) {
 			log_warning("ls2010 sdhci: restore parent for %s failed: %d\n",
 				    clk->dev->name, ret);
+		}
 	}
 	if (st->rate) {
 		ret = clk_set_rate(clk, st->rate);
-		if (ret < 0 && ret != -ENOSYS)
+		if (ret < 0 && ret != -ENOSYS) {
 			log_warning("ls2010 sdhci: restore rate for %s failed: %d\n",
 				    clk->dev->name, ret);
+		}
 	}
 	if (st->enabled && !*enabled) {
 		ret = clk_enable(clk);
-		if (ret && ret != -ENOSYS)
+		if (ret && ret != -ENOSYS) {
 			log_warning("ls2010 sdhci: restore enable for %s failed: %d\n",
 				    clk->dev->name, ret);
-		else
+		} else {
 			*enabled = true;
+		}
 	} else if (!st->enabled && *enabled) {
 		ret = clk_disable(clk);
-		if (ret && ret != -ENOSYS)
+		if (ret && ret != -ENOSYS) {
 			log_warning("ls2010 sdhci: restore disable for %s failed: %d\n",
 				    clk->dev->name, ret);
-		else
+		} else {
 			*enabled = false;
+		}
 	}
 }
 
@@ -200,12 +208,14 @@ static void ls2010_free_resets(struct ls2010_sdhci_plat *plat, int count)
 	int i, ret;
 
 	for (i = 0; i < count; i++) {
-		if (!plat->rst_obtained[i])
+		if (!plat->rst_obtained[i]) {
 			continue;
+		}
 		ret = reset_free(&plat->rsts[i]);
-		if (ret)
+		if (ret) {
 			log_debug("ls2010 sdhci: reset_free %d failed: %d\n",
 				  i, ret);
+		}
 		plat->rst_obtained[i] = false;
 	}
 }
@@ -226,12 +236,14 @@ static int ls2010_emmc_card_override_set(struct ls2010_sdhci_plat *plat)
 				 LS2010_EMMC_SOFT_OVERRIDE_MASK,
 				 LS2010_EMMC_SOFT_CARD_DETECT_N |
 				 LS2010_EMMC_SOFT_CARD_WRITE_PROT);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = regmap_read(plat->pipe, LS2010_EMMC_CTL0, &reg);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	if ((reg & LS2010_EMMC_SOFT_OVERRIDE_MASK) !=
 	    (LS2010_EMMC_SOFT_CARD_DETECT_N |
 	     LS2010_EMMC_SOFT_CARD_WRITE_PROT)) {
@@ -249,23 +261,27 @@ static void ls2010_framework_down(struct udevice *dev,
 	int i, ret;
 
 	for (i = 0; i < LS2010_SDHCI_CLK_COUNT; i++) {
-		if (!plat->rst_obtained[i])
+		if (!plat->rst_obtained[i]) {
 			continue;
+		}
 		ret = reset_assert(&plat->rsts[i]);
-		if (ret)
+		if (ret) {
 			log_debug("ls2010 sdhci: reset_assert %d failed: %d\n",
 				  i, ret);
+		}
 	}
 
 	for (i = LS2010_SDHCI_CLK_COUNT - 1; i >= 0; i--) {
-		if (!plat->clk_enabled[i])
+		if (!plat->clk_enabled[i]) {
 			continue;
+		}
 		ret = clk_disable(&plat->clks[i]);
-		if (ret && ret != -ENOSYS)
+		if (ret && ret != -ENOSYS) {
 			log_warning("ls2010 sdhci: clock disable %d failed: %d\n",
 				    i, ret);
-		else
+		} else {
 			plat->clk_enabled[i] = false;
+		}
 	}
 
 	ls2010_free_resets(plat, LS2010_SDHCI_CLK_COUNT);
@@ -273,8 +289,9 @@ static void ls2010_framework_down(struct udevice *dev,
 		plat->clk_obtained[i] = false;
 
 	ret = pinctrl_select_state(dev, "idle");
-	if (ret && ret != -ENODEV && ret != -ENOENT)
+	if (ret && ret != -ENODEV && ret != -ENOENT) {
 		log_debug("ls2010 sdhci: pinctrl idle state failed: %d\n", ret);
+	}
 	plat->framework_up = false;
 }
 
@@ -312,53 +329,64 @@ static int ls2010_init_framework(struct udevice *dev,
 
 	for (i = 0; i < LS2010_SDHCI_CLK_COUNT; i++) {
 		ret = reset_assert(&plat->rsts[i]);
-		if (ret)
+		if (ret) {
 			goto err_framework;
+		}
 	}
 	udelay(20);
 
 	ret = ls2010_clk_set_parent(&plat->clks[LS2010_SDHCI_CLK_TX],
 				    "clk_cpll_200m");
-	if (ret)
+	if (ret) {
 		goto err_framework;
+	}
 	ret = ls2010_clk_set_parent(&plat->clks[LS2010_SDHCI_CLK_CORE],
 				    "clk_cpll_200m");
-	if (ret)
+	if (ret) {
 		goto err_framework;
+	}
 	ret = ls2010_clk_set_parent(&plat->clks[LS2010_SDHCI_CLK_TM],
 				    "clk_xtal_25m");
-	if (ret)
+	if (ret) {
 		goto err_framework;
+	}
 	ret = ls2010_clk_set_parent(&plat->clks[LS2010_SDHCI_CLK_RX],
 				    "pad_emmc_sd_clk_i");
-	if (ret)
+	if (ret) {
 		goto err_framework;
+	}
 
 	ret = clk_set_rate(&plat->clks[LS2010_SDHCI_CLK_CORE], 200000000);
-	if (ret < 0 && ret != -ENOSYS)
+	if (ret < 0 && ret != -ENOSYS) {
 		goto err_framework;
+	}
 	ret = clk_set_rate(&plat->clks[LS2010_SDHCI_CLK_TM], 25000000);
-	if (ret < 0 && ret != -ENOSYS)
+	if (ret < 0 && ret != -ENOSYS) {
 		goto err_framework;
+	}
 	ret = clk_set_rate(&plat->clks[LS2010_SDHCI_CLK_TX], EMMC_MIN_FREQ);
-	if (ret < 0 && ret != -ENOSYS)
+	if (ret < 0 && ret != -ENOSYS) {
 		goto err_framework;
+	}
 	ret = clk_set_rate(&plat->clks[LS2010_SDHCI_CLK_RX], 25000000);
-	if (ret < 0 && ret != -ENOSYS)
+	if (ret < 0 && ret != -ENOSYS) {
 		goto err_framework;
+	}
 
 	for (i = 0; i < LS2010_SDHCI_CLK_COUNT; i++) {
 		ret = clk_enable(&plat->clks[i]);
-		if (ret && ret != -ENOSYS)
+		if (ret && ret != -ENOSYS) {
 			goto err_framework;
+		}
 		plat->clk_enabled[i] = true;
 	}
 	udelay(20);
 
 	for (i = 0; i < LS2010_SDHCI_CLK_COUNT; i++) {
 		ret = reset_deassert(&plat->rsts[i]);
-		if (ret)
+		if (ret) {
 			goto err_framework;
+		}
 	}
 	udelay(20);
 
@@ -414,29 +442,34 @@ static int ls2010_load_clk(struct sdhci_host *host,
 
 	ret = ls2010_capture_clk(tx, plat->clk_enabled[LS2010_SDHCI_CLK_TX],
 				 &old_tx);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = ls2010_capture_clk(rx, plat->clk_enabled[LS2010_SDHCI_CLK_RX],
 				 &old_rx);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	if (plat->clk_enabled[LS2010_SDHCI_CLK_TX]) {
 		ret = clk_disable(tx);
-		if (ret && ret != -ENOSYS)
+		if (ret && ret != -ENOSYS) {
 			goto err_restore;
+		}
 		plat->clk_enabled[LS2010_SDHCI_CLK_TX] = false;
 	}
 	if (plat->clk_enabled[LS2010_SDHCI_CLK_RX]) {
 		ret = clk_disable(rx);
-		if (ret && ret != -ENOSYS)
+		if (ret && ret != -ENOSYS) {
 			goto err_restore;
+		}
 		plat->clk_enabled[LS2010_SDHCI_CLK_RX] = false;
 	}
 
 	ret = clk_set_rate(tx, clk);
-	if (ret < 0 && ret != -ENOSYS)
+	if (ret < 0 && ret != -ENOSYS) {
 		goto err_restore;
+	}
 	rate = clk_get_rate(tx);
 	if (!rate) {
 		log_warning("ls2010 sdhci: tx clock rate is zero\n");
@@ -452,40 +485,49 @@ static int ls2010_load_clk(struct sdhci_host *host,
 
 	if (gear->rx_src == 2u) {
 		ret = ls2010_clk_set_parent(rx, "clk_cpll_200m");
-		if (ret)
+		if (ret) {
 			goto err_restore;
+		}
 		rx_hz = LS2010_TX_SRC_HZ / (gear->rx_div + 1u);
 	} else {
 		ret = ls2010_clk_set_parent(rx, "pad_emmc_sd_clk_i");
-		if (ret)
+		if (ret) {
 			goto err_restore;
+		}
 		rx_hz = 25000000u;
 	}
 	ret = clk_set_rate(rx, rx_hz);
-	if (ret < 0 && ret != -ENOSYS)
+	if (ret < 0 && ret != -ENOSYS) {
 		goto err_restore;
+	}
 
 	ret = regmap_write(plat->pipe, LS2010_PIPE_TX_CFG, gear->tx_cfg);
-	if (ret)
+	if (ret) {
 		goto err_restore;
+	}
 	ret = regmap_write(plat->pipe, LS2010_PIPE_TAP,
 			   gear->tap | LS2010_TAP_PRELOAD);
-	if (ret)
+	if (ret) {
 		goto err_restore;
+	}
 	ret = clk_enable(tx);
-	if (ret && ret != -ENOSYS)
+	if (ret && ret != -ENOSYS) {
 		goto err_restore;
+	}
 	plat->clk_enabled[LS2010_SDHCI_CLK_TX] = true;
 	ret = clk_enable(rx);
-	if (ret && ret != -ENOSYS)
+	if (ret && ret != -ENOSYS) {
 		goto err_restore;
+	}
 	plat->clk_enabled[LS2010_SDHCI_CLK_RX] = true;
 	ret = regmap_write(plat->pipe, LS2010_PIPE_TAP, gear->tap);
-	if (ret)
+	if (ret) {
 		goto err_restore;
+	}
 	ret = regmap_write(plat->pipe, LS2010_PIPE_CTRL, 0);
-	if (ret)
+	if (ret) {
 		goto err_restore;
+	}
 
 	if (clk_get_rate(rx) != rx_hz) {
 		log_warning("ls2010 sdhci: rx clock %lu != %u\n",
@@ -494,11 +536,13 @@ static int ls2010_load_clk(struct sdhci_host *host,
 		goto err_restore;
 	}
 	ret = regmap_read(plat->pipe, LS2010_PIPE_TX_CFG, &tx_cfg);
-	if (ret)
+	if (ret) {
 		goto err_restore;
+	}
 	ret = regmap_read(plat->pipe, LS2010_PIPE_TAP, &tap);
-	if (ret)
+	if (ret) {
 		goto err_restore;
+	}
 	if (tx_cfg != gear->tx_cfg || tap != gear->tap) {
 		log_warning("ls2010 sdhci: delay line did not stick\n");
 		ret = -EINVAL;
@@ -523,8 +567,9 @@ static void ls2010_sdhci_set_clock(struct sdhci_host *host, u32 div_arg)
 	u32 clk = host->mmc->clock;
 	int i, ret = 0;
 
-	if (!plat->pipe || !clk)
+	if (!plat->pipe || !clk) {
 		return;
+	}
 
 	plat->clock_error = 0;
 	for (i = 0; i < LS2010_RELOAD; i++) {
@@ -579,15 +624,17 @@ static int ls2010_sdhci_set_ios_post(struct sdhci_host *host)
 		return -EOPNOTSUPP;
 	}
 	if ((plat->flags & FLAG_IO_FIXED_1V8) ||
-	    mmc->signal_voltage == MMC_SIGNAL_VOLTAGE_180)
+	    mmc->signal_voltage == MMC_SIGNAL_VOLTAGE_180) {
 		reg |= SDHCI_CTRL_VDD_180;
-	else
+	} else {
 		reg &= ~SDHCI_CTRL_VDD_180;
+	}
 
-	if (mmc->clock && !mmc->clk_disable)
+	if (mmc->clock && !mmc->clk_disable) {
 		sdhci_writew(host, SDHCI_CLOCK_INT_EN |
 			     SDHCI_CLOCK_CARD_EN | LS2010_CLOCK_PLL_EN,
 			     SDHCI_CLOCK_CONTROL);
+	}
 	sdhci_writew(host, reg, SDHCI_HOST_CONTROL2);
 
 	ls2010_vendor_init(host);
@@ -614,8 +661,9 @@ static int ls2010_sdhci_of_to_plat(struct udevice *dev)
 	}
 
 	ret = mmc_of_parse(dev, cfg);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	return 0;
 }
@@ -636,8 +684,9 @@ static int ls2010_sdhci_probe(struct udevice *dev)
 	struct regmap *pipe;
 	int ret;
 
-	if (dev_read_bool(dev, "linkedsemi,io-fixed-1v8"))
+	if (dev_read_bool(dev, "linkedsemi,io-fixed-1v8")) {
 		plat->flags |= FLAG_IO_FIXED_1V8;
+	}
 
 	pipe = syscon_regmap_lookup_by_phandle(dev, "linkedsemi,pipe-sys");
 	if (IS_ERR(pipe)) {
@@ -684,8 +733,9 @@ static int ls2010_sdhci_remove(struct udevice *dev)
 {
 	struct ls2010_sdhci_plat *plat = dev_get_plat(dev);
 
-	if (plat->framework_up)
+	if (plat->framework_up) {
 		ls2010_framework_down(dev, plat);
+	}
 	plat->pipe = NULL;
 	return 0;
 }

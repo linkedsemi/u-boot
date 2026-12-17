@@ -37,12 +37,14 @@ int board_init(void)
 	mdelay(20);
 
 	ret = dm_gpio_set_value(&phy_reset, 0);
-	if (ret)
+	if (ret) {
 		pr_err("ls2010: phy reset release failed: %d\n", ret);
-	else
+	} else {
 		mdelay(100);
+	}
 
-	if (dm_gpio_free(NULL, &phy_reset))
+	if (dm_gpio_free(NULL, &phy_reset)) {
 		pr_warn("ls2010: phy reset gpio free failed\n");
+	}
 	return ret;
 }

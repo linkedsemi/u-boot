@@ -157,8 +157,9 @@ static int ls2010_regmap_write(struct regmap *map, uint offset, uint value)
 	int ret;
 
 	ret = regmap_write(map, offset, value);
-	if (ret)
+	if (ret) {
 		pr_err("ls2010: regmap write 0x%x failed: %d\n", offset, ret);
+	}
 
 	return ret;
 }
@@ -169,9 +170,10 @@ static int ls2010_regmap_update_bits(struct regmap *map, uint offset,
 	int ret;
 
 	ret = regmap_update_bits(map, offset, mask, value);
-	if (ret)
+	if (ret) {
 		pr_err("ls2010: regmap update 0x%x failed: %d\n",
 		       offset, ret);
+	}
 
 	return ret;
 }
@@ -183,11 +185,12 @@ static int ls2010_eth_get_clk(struct udevice *dev, const char *name,
 
 	ret = clk_get_by_name(dev, name, clk);
 	if (ret) {
-		if (optional)
+		if (optional) {
 			pr_debug("ls2010: optional clock %s not found: %d\n",
 				 name, ret);
-		else
+		} else {
 			pr_err("ls2010: clock %s not found: %d\n", name, ret);
+		}
 	}
 
 	return ret;
@@ -200,11 +203,12 @@ static int ls2010_eth_get_reset(struct udevice *dev, const char *name,
 
 	ret = reset_get_by_name(dev, name, rst);
 	if (ret) {
-		if (optional)
+		if (optional) {
 			pr_debug("ls2010: optional reset %s not found: %d\n",
 				 name, ret);
-		else
+		} else {
 			pr_err("ls2010: reset %s not found: %d\n", name, ret);
+		}
 	}
 
 	return ret;
@@ -215,17 +219,20 @@ static int ls2010_eth_deassert_resets(struct ls2010_eth_priv *p)
 	int i, j, ret, err;
 
 	for (i = 0; i < LS2010_RST_COUNT; i++) {
-		if (!p->has_rst[i])
+		if (!p->has_rst[i]) {
 			continue;
+		}
 		ret = reset_deassert(&p->rsts[i]);
 		if (ret) {
 			for (j = i - 1; j >= 0; j--) {
-				if (!p->has_rst[j])
+				if (!p->has_rst[j]) {
 					continue;
+				}
 				err = reset_assert(&p->rsts[j]);
-				if (err)
+				if (err) {
 					pr_err("ls2010: reset assert %d failed: %d\n",
 					       j, err);
+				}
 			}
 			return ret;
 		}
@@ -239,13 +246,15 @@ static int ls2010_eth_assert_resets(struct ls2010_eth_priv *p)
 	int i, ret, err = 0;
 
 	for (i = LS2010_RST_COUNT - 1; i >= 0; i--) {
-		if (!p->has_rst[i])
+		if (!p->has_rst[i]) {
 			continue;
+		}
 		ret = reset_assert(&p->rsts[i]);
 		if (ret) {
 			pr_err("ls2010: reset assert %d failed: %d\n", i, ret);
-			if (!err)
+			if (!err) {
 				err = ret;
+			}
 		}
 	}
 
@@ -257,11 +266,13 @@ static void ls2010_eth_free_resets(struct ls2010_eth_priv *p)
 	int i, ret;
 
 	for (i = 0; i < LS2010_RST_COUNT; i++) {
-		if (!p->has_rst[i])
+		if (!p->has_rst[i]) {
 			continue;
+		}
 		ret = reset_free(&p->rsts[i]);
-		if (ret)
+		if (ret) {
 			pr_err("ls2010: reset free %d failed: %d\n", i, ret);
+		}
 	}
 }
 
@@ -273,29 +284,33 @@ static int ls2010_rgmii_hw_init(struct ls2010_eth_priv *p)
 					LS2010_PERIPH_SYS_CRG_AXI_TOP_RST,
 					BIT(LS2010_PERIPH_SYS_ETH0_AXI_TOP_BIT),
 					BIT(LS2010_PERIPH_SYS_ETH0_AXI_TOP_BIT));
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_regmap_update_bits(p->periph_sys,
 					LS2010_PERIPH_SYS_CRG_AHB_TOP_RST,
 					BIT(LS2010_PERIPH_SYS_ETH0_AHB_TOP_BIT),
 					BIT(LS2010_PERIPH_SYS_ETH0_AHB_TOP_BIT));
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_regmap_update_bits(p->cpu1_sys,
 					LS2010_CPU1_SYS_PERIPH_SYS_CFG_REG1,
 					LS2010_CPU1_SYS_ETH0_AXI_GATE,
 					LS2010_CPU1_SYS_ETH0_AXI_GATE);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_regmap_update_bits(p->cpu1_sys,
 					LS2010_CPU1_SYS_PERIPH_SYS_CFG_REG4,
 					LS2010_CPU1_SYS_ETH0_AHB_GATE,
 					LS2010_CPU1_SYS_ETH0_AHB_GATE);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_regmap_update_bits(p->cpu1_sys,
 					LS2010_CPU1_SYS_DDR_SYS_CFG_REG2,
@@ -303,19 +318,22 @@ static int ls2010_rgmii_hw_init(struct ls2010_eth_priv *p)
 					LS2010_CPU1_SYS_DDR_AXI_SRAM_GATE,
 					LS2010_CPU1_SYS_DDR_AXI_DMC_GATE |
 					LS2010_CPU1_SYS_DDR_AXI_SRAM_GATE);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_regmap_write(p->periph_sys,
 				  LS2010_PERIPH_SYS_CLK_ETH0_RX_SW,
 				  LS2010_RGMII_RX_SRC_PAD);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_regmap_write(p->periph_sys,
 				  LS2010_PERIPH_SYS_CLK_ETH0_RX_DIV, 0);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	return ls2010_regmap_write(p->periph_sys,
 				   LS2010_PERIPH_SYS_CLK_ETH0_RMII_CG, 1);
@@ -366,22 +384,26 @@ static int ls2010_rgmii_set_speed(struct ls2010_eth_priv *p, int speed)
 	ret = ls2010_regmap_write(p->periph_sys,
 				  LS2010_PERIPH_SYS_SOFT_RST_N_CLR,
 				  LS2010_RGMII_SOFT_RST_CLEAR);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_clk_set_rate(&p->clks[LS2010_CLK_TX], rate, "tx");
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_regmap_write(p->periph_sys,
 				  LS2010_PERIPH_SYS_ETH_DLY_CTRL, dly);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_regmap_write(p->periph_sys,
 				  LS2010_PERIPH_SYS_ETH0_CTRL, ctrl);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	return ls2010_regmap_write(p->periph_sys,
 				   LS2010_PERIPH_SYS_SOFT_RST_N,
@@ -398,41 +420,50 @@ static int ls2010_sgmii_serdes_init(struct ls2010_eth_priv *p)
 	ret = ls2010_regmap_update_bits(p->cpu1_sys,
 					LS2010_CPU1_SYS_TOP_SYS_CFG_REG1,
 					val, val);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_regmap_write(p->ana_pipe, LS2010_SERDES_CTL0, 0);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = ls2010_regmap_write(p->ana_pipe, LS2010_SERDES_CTL1, 0);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = ls2010_regmap_write(p->pcie2_phy, LS2010_SERDES_PLL_DIV,
 				  LS2010_SERDES_PLL_DIV_VAL);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = ls2010_regmap_write(p->ana_pipe, LS2010_SERDES_CTL0,
 				  LS2010_SERDES_CTL0_VAL);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	ret = ls2010_regmap_write(p->ana_pipe, LS2010_SERDES_CTL1,
 				  LS2010_SERDES_CTL1_VAL);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	udelay(10);
 	ret = ls2010_regmap_write(p->ana_pipe, LS2010_SERDES_CTL0,
 				  LS2010_SERDES_CTL0_VAL |
 				  LS2010_SERDES_CTL0_RELEASE);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 	udelay(2500);
 
 	for (i = 0; i < LS2010_SERDES_PLL_LOCK_TRIES; i++) {
 		ret = regmap_read(p->ana_pipe, LS2010_SERDES_STATUS, &val);
-		if (ret)
+		if (ret) {
 			return ret;
-		if (val & LS2010_SERDES_PLL_LOCK)
+		}
+		if (val & LS2010_SERDES_PLL_LOCK) {
 			return 0;
+		}
 		udelay(1000);
 	}
 
@@ -447,22 +478,25 @@ static int ls2010_sgmii_clock_init(struct ls2010_eth_priv *p)
 					LS2010_CPU0_SYS_CFG_REG1,
 					LS2010_CPU0_SYS_SGETH0_AHB_GATE,
 					LS2010_CPU0_SYS_SGETH0_AHB_GATE);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_regmap_update_bits(p->cpu0_sys,
 					LS2010_CPU0_SYS_CFG_REG2,
 					LS2010_CPU0_SYS_SGETH0_AXI_GATE,
 					LS2010_CPU0_SYS_SGETH0_AXI_GATE);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_regmap_update_bits(p->cpu0_sys,
 					LS2010_CPU0_SYS_AHB_TOP_RST,
 					LS2010_CPU0_SYS_AHB_TOP_RST_BIT,
 					LS2010_CPU0_SYS_AHB_TOP_RST_BIT);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	return ls2010_regmap_update_bits(p->cpu0_sys,
 					 LS2010_CPU0_SYS_PLL_CPU_TOP_RST,
@@ -491,25 +525,29 @@ static int ls2010_sgmii_set_speed(struct ls2010_eth_priv *p, int speed)
 	}
 
 	ret = ls2010_clk_set_rate(&p->clks[LS2010_CLK_TX], rate, "tx");
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_clk_set_rate(&p->clks[LS2010_CLK_RX], rate, "rx");
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	if (p->has_clk[LS2010_CLK_TX125]) {
 		ret = ls2010_clk_set_rate(&p->clks[LS2010_CLK_TX125],
 					  LS2010_SPEED_125M, "tx125");
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
 	if (p->has_clk[LS2010_CLK_RX125]) {
 		ret = ls2010_clk_set_rate(&p->clks[LS2010_CLK_RX125],
 					  LS2010_SPEED_125M, "rx125");
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
 	return 0;
@@ -522,39 +560,45 @@ static int ls2010_eth_set_muxes(struct ls2010_eth_priv *p)
 	if (!p->is_sgmii) {
 		ret = ls2010_clk_mux_set_parent(&p->clks[LS2010_CLK_TX],
 						"clk_bpll_125m");
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 
 		ret = ls2010_clk_mux_set_parent(&p->clks[LS2010_CLK_RX],
 						"pad_eth0_rmii_rclki_i");
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 
 		return 0;
 	}
 
 	ret = ls2010_clk_mux_set_parent(&p->clks[LS2010_CLK_TX],
 					"sgeth0_pipe_clk");
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	ret = ls2010_clk_mux_set_parent(&p->clks[LS2010_CLK_RX],
 					"sgeth0_rx_clk");
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	if (p->has_clk[LS2010_CLK_TX125]) {
 		ret = ls2010_clk_mux_set_parent(&p->clks[LS2010_CLK_TX125],
 						"sgeth0_pipe_clk");
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
 	if (p->has_clk[LS2010_CLK_RX125]) {
 		ret = ls2010_clk_mux_set_parent(&p->clks[LS2010_CLK_RX125],
 						"sgeth0_rx_clk");
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 	}
 
 	return 0;
@@ -565,13 +609,15 @@ static int ls2010_eth_disable_clks(struct ls2010_eth_priv *p)
 	int i, ret, err = 0;
 
 	for (i = LS2010_CLK_COUNT - 1; i >= 0; i--) {
-		if (!p->has_clk[i] || !p->clk_on[i])
+		if (!p->has_clk[i] || !p->clk_on[i]) {
 			continue;
+		}
 		ret = clk_disable(&p->clks[i]);
 		if (ret && ret != -ENOSYS) {
 			pr_err("ls2010: clock disable %d failed: %d\n", i, ret);
-			if (!err)
+			if (!err) {
 				err = ret;
+			}
 		} else {
 			p->clk_on[i] = false;
 		}
@@ -585,19 +631,22 @@ static int ls2010_eth_enable_clks(struct ls2010_eth_priv *p)
 	int i, j, ret, err;
 
 	for (i = 0; i < LS2010_CLK_COUNT; i++) {
-		if (!p->has_clk[i])
+		if (!p->has_clk[i]) {
 			continue;
+		}
 		ret = clk_enable(&p->clks[i]);
 		if (ret) {
 			for (j = i - 1; j >= 0; j--) {
-				if (!p->has_clk[j] || !p->clk_on[j])
+				if (!p->has_clk[j] || !p->clk_on[j]) {
 					continue;
+				}
 				err = clk_disable(&p->clks[j]);
-				if (err && err != -ENOSYS)
+				if (err && err != -ENOSYS) {
 					pr_err("ls2010: clock disable %d failed: %d\n",
 					       j, err);
-				else
+				} else {
 					p->clk_on[j] = false;
+				}
 			}
 			return ret;
 		}
@@ -612,13 +661,15 @@ static void ls2010_eth_release_clks(struct ls2010_eth_priv *p)
 	int i, ret;
 
 	for (i = 0; i < LS2010_CLK_COUNT; i++) {
-		if (!p->has_clk[i])
+		if (!p->has_clk[i]) {
 			continue;
+		}
 		if (p->clk_on[i]) {
 			ret = clk_release_all(&p->clks[i], 1);
-			if (ret && ret != -ENOSYS)
+			if (ret && ret != -ENOSYS) {
 				pr_err("ls2010: clock release %d failed: %d\n",
 				       i, ret);
+			}
 			p->clk_on[i] = false;
 		}
 		p->has_clk[i] = false;
@@ -630,8 +681,9 @@ static void ls2010_eth_pinctrl_idle(struct udevice *dev)
 	int ret;
 
 	ret = pinctrl_select_state(dev, "idle");
-	if (ret && ret != -ENODEV && ret != -ENOENT)
+	if (ret && ret != -ENODEV && ret != -ENOENT) {
 		dev_dbg(dev, "ls2010: pinctrl idle state failed: %d\n", ret);
+	}
 }
 
 static int eqos_probe_resources_ls2010(struct udevice *dev)
@@ -652,8 +704,9 @@ static int eqos_probe_resources_ls2010(struct udevice *dev)
 	eqos->rx_fifo_sz = LS2010_FIFO_SZ;
 
 	p = calloc(1, sizeof(*p));
-	if (!p)
+	if (!p) {
 		return -ENOMEM;
+	}
 	pdata->priv_pdata = p;
 	p->is_sgmii = dev_read_phy_mode(dev) == PHY_INTERFACE_MODE_SGMII;
 
@@ -718,15 +771,17 @@ static int eqos_probe_resources_ls2010(struct udevice *dev)
 		required = true;
 		switch (i) {
 		case LS2010_CLK_RMII:
-			if (p->is_sgmii)
+			if (p->is_sgmii) {
 				continue;
+			}
 			optional = true;
 			required = false;
 			break;
 		case LS2010_CLK_TX125:
 		case LS2010_CLK_RX125:
-			if (!p->is_sgmii)
+			if (!p->is_sgmii) {
 				continue;
+			}
 			break;
 		default:
 			break;
@@ -734,8 +789,9 @@ static int eqos_probe_resources_ls2010(struct udevice *dev)
 		ret = ls2010_eth_get_clk(dev, ls2010_clk_names[i],
 					 &p->clks[i], optional);
 		if (ret) {
-			if (required)
+			if (required) {
 				goto err_free;
+			}
 			continue;
 		}
 		p->has_clk[i] = true;
@@ -746,15 +802,17 @@ static int eqos_probe_resources_ls2010(struct udevice *dev)
 		required = true;
 		switch (i) {
 		case LS2010_RST_RMII:
-			if (p->is_sgmii)
+			if (p->is_sgmii) {
 				continue;
+			}
 			optional = true;
 			required = false;
 			break;
 		case LS2010_RST_TX125:
 		case LS2010_RST_RX125:
-			if (!p->is_sgmii)
+			if (!p->is_sgmii) {
 				continue;
+			}
 			optional = true;
 			required = false;
 			break;
@@ -764,8 +822,9 @@ static int eqos_probe_resources_ls2010(struct udevice *dev)
 		ret = ls2010_eth_get_reset(dev, ls2010_rst_names[i],
 					   &p->rsts[i], optional);
 		if (ret) {
-			if (required)
+			if (required) {
 				goto err_free;
+			}
 			continue;
 		}
 		p->has_rst[i] = true;
@@ -788,8 +847,9 @@ static int eqos_remove_resources_ls2010(struct udevice *dev)
 	struct ls2010_eth_priv *p = pdata ? pdata->priv_pdata : NULL;
 	int ret, err;
 
-	if (!p)
+	if (!p) {
 		return 0;
+	}
 
 	ret = ls2010_eth_assert_resets(p);
 	if (ret) {
@@ -811,8 +871,9 @@ static int eqos_start_clks_ls2010(struct udevice *dev)
 	struct ls2010_eth_priv *p = ls2010_eth_get_priv(dev);
 	int ret;
 
-	if (!p)
+	if (!p) {
 		return -ENODEV;
+	}
 
 	ret = ls2010_eth_enable_clks(p);
 	if (ret) {
@@ -834,17 +895,20 @@ static int eqos_start_clks_ls2010(struct udevice *dev)
 		}
 
 		ret = ls2010_sgmii_clock_init(p);
-		if (ret)
+		if (ret) {
 			goto err_disable_clks;
+		}
 
 		ret = ls2010_sgmii_set_speed(p, 1000);
 	} else {
 		ret = ls2010_rgmii_hw_init(p);
-		if (!ret)
+		if (!ret) {
 			ret = ls2010_rgmii_set_speed(p, 1000);
+		}
 	}
-	if (ret)
+	if (ret) {
 		goto err_disable_clks;
+	}
 
 	return 0;
 
@@ -857,8 +921,9 @@ static int eqos_stop_clks_ls2010(struct udevice *dev)
 {
 	struct ls2010_eth_priv *p = ls2010_eth_get_priv(dev);
 
-	if (!p)
+	if (!p) {
 		return -ENODEV;
+	}
 
 	return ls2010_eth_disable_clks(p);
 }
@@ -867,8 +932,9 @@ static int eqos_start_resets_ls2010(struct udevice *dev)
 {
 	struct ls2010_eth_priv *p = ls2010_eth_get_priv(dev);
 
-	if (!p)
+	if (!p) {
 		return -ENODEV;
+	}
 
 	return ls2010_eth_deassert_resets(p);
 }
@@ -877,8 +943,9 @@ static int eqos_stop_resets_ls2010(struct udevice *dev)
 {
 	struct ls2010_eth_priv *p = ls2010_eth_get_priv(dev);
 
-	if (!p)
+	if (!p) {
 		return -ENODEV;
+	}
 
 	return ls2010_eth_assert_resets(p);
 }
@@ -902,8 +969,9 @@ static int ls2010_sgmii_pcs_start(struct udevice *dev)
 	ret = wait_for_bit_le32(mac + LS2010_MAC_PHYIF_STATUS,
 				LS2010_MAC_PHYIF_LINK_UP, true,
 				LS2010_PCS_AN_TIMEOUT_MS, false);
-	if (ret < 0)
+	if (ret < 0) {
 		pr_err("ls2010: sgmii PCS link timeout: %d\n", ret);
+	}
 
 	return ret;
 }
@@ -914,15 +982,17 @@ static int eqos_set_tx_clk_speed_ls2010(struct udevice *dev)
 	struct ls2010_eth_priv *p = ls2010_eth_get_priv(dev);
 	int speed, ret;
 
-	if (!p)
+	if (!p) {
 		return -ENODEV;
+	}
 
 	speed = eqos->phy ? eqos->phy->speed : 1000;
 
 	if (p->is_sgmii) {
 		ret = ls2010_sgmii_set_speed(p, speed);
-		if (ret)
+		if (ret) {
 			return ret;
+		}
 		ret = ls2010_sgmii_pcs_start(dev);
 		if (ret) {
 			ls2010_eth_disable_clks(p);
@@ -973,11 +1043,13 @@ static const struct eqos_config eqos_ls2010_sgmii_config = {
 
 void *eqos_get_driver_data(struct udevice *dev)
 {
-	if (device_is_compatible(dev, "linkedsemi,ls2010-dwmac-sgmii"))
+	if (device_is_compatible(dev, "linkedsemi,ls2010-dwmac-sgmii")) {
 		return (void *)&eqos_ls2010_sgmii_config;
+	}
 
-	if (device_is_compatible(dev, "linkedsemi,ls2010-dwmac-rgmii"))
+	if (device_is_compatible(dev, "linkedsemi,ls2010-dwmac-rgmii")) {
 		return (void *)&eqos_ls2010_rgmii_config;
+	}
 
 	return NULL;
 }
@@ -995,8 +1067,9 @@ static int ls2010_dwmac_bind(struct udevice *dev)
 	}
 
 	ret = device_bind(dev, drv, dev->name, NULL, dev_ofnode(dev), &child);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
 
 	return 0;
 }
