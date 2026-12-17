@@ -15,6 +15,8 @@
 #define LS_ANA_GPYZEEFF_PU		0x1C0
 #define LS_ANA_GPYZEEFF_PD		0x1E4
 #define LS_ANA_I2C_MUX_SEL		0x2C8
+#define LS_PINMUX_APB_CFG_OFF		0x20
+#define LS_PINMUX_APB_CLK		BIT(14)
 
 #define LS_ANA_GPYZEEFF_IE_MASK	0x0fff0000
 #define LS_ANA_GPYZEEFF_PU_MASK	0x0ffe0000
@@ -2229,17 +2231,30 @@ static int ls2010_pinctrl_set_state(struct udevice *dev,
 static int ls2010_pinctrl_probe(struct udevice *dev)
 {
 	struct ls2010_pinctrl_priv *priv = dev_get_priv(dev);
+	int ret;
 
 	priv->ana = syscon_regmap_lookup_by_phandle(dev, "linkedsemi,ana-sys");
 	if (IS_ERR(priv->ana)) {
-		int ret = PTR_ERR(priv->ana);
-
+		ret = PTR_ERR(priv->ana);
 		dev_err(dev, "failed to get ana syscon: %d\n", ret);
+		return ret;
+	}
+
+	ret = regmap_update_bits(priv->ana, LS_PINMUX_APB_CFG_OFF,
+				 LS_PINMUX_APB_CLK, LS_PINMUX_APB_CLK);
+	if (ret) {
+		dev_err(dev, "failed to enable pin_mux_apb_clk (%d)\n", ret);
 		return ret;
 	}
 
 	dev_dbg(dev, "probed: groups=%d functions=%d\n",
 		(int)ARRAY_SIZE(ls_pingroups), (int)ARRAY_SIZE(ls_functions));
+	return 0;
+}
+
+static int ls2010_pinctrl_bind(struct udevice *dev)
+{
+	dev_or_flags(dev, DM_FLAG_PROBE_AFTER_BIND);
 	return 0;
 }
 
@@ -2262,6 +2277,7 @@ U_BOOT_DRIVER(pinctrl_ls2010) = {
 	.id		= UCLASS_PINCTRL,
 	.of_match	= ls2010_pinctrl_ids,
 	.ops		= &ls2010_pinctrl_ops,
+	.bind		= ls2010_pinctrl_bind,
 	.priv_auto	= sizeof(struct ls2010_pinctrl_priv),
 	.probe		= ls2010_pinctrl_probe,
 };

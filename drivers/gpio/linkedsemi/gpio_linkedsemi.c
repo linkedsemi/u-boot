@@ -7,8 +7,6 @@
 #include <linux/err.h>
 #include <linux/errno.h>
 #include <linux/kernel.h>
-#include <regmap.h>
-#include <syscon.h>
 #include <dm/pinctrl.h>
 #include <dm/read.h>
 
@@ -28,8 +26,6 @@
 #define LS_GPIO_AIO_AE_BIT0	16
 
 
-#define LS_PINMUX_APB_CFG_OFF	0x20
-#define LS_PINMUX_APB_CLK	BIT(14)
 
 
 
@@ -429,7 +425,6 @@ static int ls_gpio_probe(struct udevice *dev)
 {
 	struct gpio_dev_priv *uc_priv = dev_get_uclass_priv(dev);
 	struct ls_gpio_priv *priv = dev_get_priv(dev);
-	struct regmap *map;
 	int size;
 	int ret;
 
@@ -459,19 +454,6 @@ static int ls_gpio_probe(struct udevice *dev)
 		return -EINVAL;
 	}
 
-	map = syscon_regmap_lookup_by_phandle(dev, "linkedsemi,pinmux-syscon");
-	if (IS_ERR(map)) {
-		dev_err(dev, "missing linkedsemi,pinmux-syscon: %ld\n",
-			PTR_ERR(map));
-		return PTR_ERR(map);
-	}
-
-	ret = regmap_update_bits(map, LS_PINMUX_APB_CFG_OFF,
-				 LS_PINMUX_APB_CLK, LS_PINMUX_APB_CLK);
-	if (ret) {
-		dev_err(dev, "failed to enable pin_mux_apb_clk (%d)\n", ret);
-		return ret;
-	}
 
 	return 0;
 }
