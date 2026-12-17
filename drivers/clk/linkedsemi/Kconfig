@@ -1,4 +1,0 @@
-config CLK_LS2010
-	bool "LinkedSemi LS2010 clock driver"
-	depends on CLK
-	select CLK_CCF

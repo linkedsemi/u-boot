@@ -263,7 +263,6 @@ struct eqos_ops {
 	int (*eqos_get_enetaddr)(struct udevice *dev);
 	ulong (*eqos_get_tick_clk_rate)(struct udevice *dev);
 	void (*eqos_fix_soc_reset)(struct udevice *dev);
-	int (*eqos_start_pcs)(struct udevice *dev);
 };
 
 struct eqos_priv {
@@ -320,5 +319,3 @@ extern struct eqos_config eqos_jh7110_config;
 extern struct eqos_config eqos_adi_config;
 extern struct eqos_config eqos_mtk_config;
 extern struct eqos_config eqos_sunxi_config;
-extern struct eqos_config eqos_ls2010_rgmii_config;
-extern struct eqos_config eqos_ls2010_sgmii_config;

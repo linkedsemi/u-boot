@@ -1225,29 +1225,6 @@ F:	doc/README.kwbimage
 F:	doc/kwboot.1
 F:	tools/kwb*
 
-LINKEDSEMI LS2010 BMC
-M:	liuhangtao <htliu@linkedsemi.com>
-S:	Maintained
-F:	arch/riscv/dts/evb_ls2010.dts
-F:	board/linkedsemi/evb_ls2010/
-F:	doc/device-tree-bindings/clock/linkedsemi,ls2010-clocks.yaml
-F:	doc/device-tree-bindings/gpio/linkedsemi,ls2010-gpio.yaml
-F:	doc/device-tree-bindings/i2c/linkedsemi,ls2010-i2c.yaml
-F:	doc/device-tree-bindings/mmc/linkedsemi,dwcmshc-sdhci.yaml
-F:	doc/device-tree-bindings/net/linkedsemi,ls2010-dwmac.yaml
-F:	doc/device-tree-bindings/pinctrl/linkedsemi,ls2010-pinctrl.yaml
-F:	doc/device-tree-bindings/reset/linkedsemi,ls2010-reset.yaml
-F:	doc/device-tree-bindings/soc/linkedsemi,ls2010.yaml
-F:	drivers/clk/linkedsemi/
-F:	drivers/gpio/linkedsemi/
-F:	drivers/i2c/i2c_linkedsemi.c
-F:	drivers/mmc/ls2010_sdhci.c
-F:	drivers/net/dwc_eth_qos_ls2010.c
-F:	drivers/pinctrl/linkedsemi/
-F:	drivers/reset/reset-ls2010.c
-F:	include/dt-bindings/*/linkedsemi,*
-F:	include/linkedsemi/
-
 LOGGING
 M:	Simon Glass <sjg@chromium.org>
 S:	Maintained

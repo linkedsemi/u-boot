@@ -722,15 +722,6 @@ config MMC_SDHCI_SNPS
 
 	  If unsure, say N.
 
-config MMC_SDHCI_LS2010
-	bool "Linkedsemi LS2010 SDHCI controller"
-	depends on MMC_SDHCI
-	help
-	  Support for the Linkedsemi LS2010 eMMC host controller with its
-	  PIPE clock, reset and delay-line glue.
-
-	  If unsure, say N.
-
 config MMC_SDHCI_STI
 	bool "SDHCI support for STMicroelectronics SoC"
 	depends on MMC_SDHCI && OF_CONTROL && ARCH_STI

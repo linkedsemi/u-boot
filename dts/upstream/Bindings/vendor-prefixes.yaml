@@ -945,8 +945,6 @@ patternProperties:
     description: Linear Technology
   "^linkease,.*":
     description: Shenzhen LinkEase Network Technology Co., Ltd.
-  "^linkedsemi,.*":
-    description: Linkedsemi
   "^linksprite,.*":
     description: LinkSprite Technologies, Inc.
   "^linksys,.*":

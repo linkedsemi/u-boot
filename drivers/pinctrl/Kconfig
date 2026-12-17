@@ -446,6 +446,4 @@ source "drivers/pinctrl/tegra/Kconfig"
 source "drivers/pinctrl/uniphier/Kconfig"
 source "drivers/pinctrl/starfive/Kconfig"
 
-source "drivers/pinctrl/linkedsemi/Kconfig"
-
 endmenu
