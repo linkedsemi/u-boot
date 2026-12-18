@@ -55,7 +55,9 @@ properties:
   max-frequency:
     description:
       Maximum SD clock in Hz. The LS2010 supports legacy 25 MHz and
-      high-speed SDR 50 MHz; HS200 is not supported.
+      high-speed SDR/DDR52 50 MHz. The request is limited to 52 MHz so
+      integer clock division yields 25 MHz or 50 MHz; HS200 is enabled
+      through mmc-hs200-1_8v.
     $ref: /schemas/types.yaml#/definitions/uint32
   sdhci-caps-mask:
     $ref: /schemas/types.yaml#/definitions/uint32-array
@@ -80,6 +82,28 @@ properties:
 
   cap-mmc-highspeed:
     type: boolean
+
+  mmc-ddr-1_8v:
+    type: boolean
+    description: eMMC high-speed DDR 1.8V mode is supported.
+
+  mmc-hs200-1_8v:
+    type: boolean
+    description: eMMC HS200 1.8V mode is supported.
+
+  mmc-ddr52-delay:
+    description:
+      DDR52 PHY delay-line tap indices as a pair of 32-bit values
+      <tx_delay rx_delay>. TX and RX taps are 7-bit indices in the
+      range 0 to 127.
+    $ref: /schemas/types.yaml#/definitions/uint32-array
+    minItems: 2
+    maxItems: 2
+    items:
+      - minimum: 0
+        maximum: 127
+      - minimum: 0
+        maximum: 127
 
   linkedsemi,pipe-sys:
     $ref: /schemas/types.yaml#/definitions/phandle

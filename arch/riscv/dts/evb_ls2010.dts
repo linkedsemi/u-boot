@@ -473,7 +473,7 @@
 			reset-names = "axi", "ahb", "core", "tm", "tx", "rx";
 			pinctrl-names = "default";
 			pinctrl-0 = <&emmc_default>;
-			max-frequency = <50000000>;
+			max-frequency = <52000000>;
 			sdhci-caps-mask = <0x00000002 0x18500000>;
 			linkedsemi,pipe-sys = <&pipe_syscon>;
 			linkedsemi,io-fixed-1v8;
@@ -484,6 +484,7 @@
 			no-sdio;
 			cap-mmc-highspeed;
 			mmc-ddr-1_8v;
+			mmc-ddr52-delay = <54 16>;
 			status = "okay";
 		};
 		fwspi: spi@61000000 {

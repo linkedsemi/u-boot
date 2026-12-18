@@ -33,6 +33,9 @@
 #define LS2010_CLK_ENABLE_US		20
 #define LS2010_RESET_RELEASE_US		20
 #define LS2010_TAP_PRELOAD		0x00040080
+#define LS2010_DDR52_DEFAULT_TX		54u
+#define LS2010_DDR52_DEFAULT_RX		16u
+#define LS2010_HS200_TX_TAP		54u
 
 
 #define LS2010_MSHC_CTRL_R		0x508
@@ -66,8 +69,8 @@ struct ls2010_emmc_gear {
 /* eMMC PHY delay-line gears from the LS2010 eMMC bring-up table */
 static const struct ls2010_emmc_gear ls2010_emmc_gears[] = {
 	{  25000000u, 0x02000000u, 0x00000000u, 4u, 0u, false },
-	{  66666667u, 0x04000000u, 0x00020436u, 2u, 3u, false },
-	{  50000000u, 0x04000000u, 0x00008436u, 2u, 3u, true },
+	{  52000000u, 0x04000000u, 0x00020436u, 2u, 3u, false },
+	{  52000000u, 0x04000000u, 0x00008436u, 2u, 3u, true },
 };
 
 static const char * const ls2010_clk_names[LS2010_SDHCI_CLK_COUNT] = {
@@ -96,11 +99,14 @@ struct ls2010_sdhci_plat {
 	bool clk_enabled[LS2010_SDHCI_CLK_COUNT];
 	bool rst_obtained[LS2010_SDHCI_CLK_COUNT];
 	bool framework_up;
+	u32 ddr52_tx;
+	u32 ddr52_rx;
+	u32 hs200_tap;
+	bool hs200_tap_valid;
 };
 
 static const struct ls2010_emmc_gear *ls2010_pick_gear(u32 hz, bool ddr)
 {
-	const struct ls2010_emmc_gear *best = NULL;
 	size_t i;
 
 	for (i = 0; i < ARRAY_SIZE(ls2010_emmc_gears); i++) {
@@ -110,10 +116,9 @@ static const struct ls2010_emmc_gear *ls2010_pick_gear(u32 hz, bool ddr)
 		if (hz <= ls2010_emmc_gears[i].max_hz) {
 			return &ls2010_emmc_gears[i];
 		}
-		best = &ls2010_emmc_gears[i];
 	}
 
-	return best;
+	return NULL;
 }
 
 static void ls2010_vendor_init(struct sdhci_host *host)
@@ -443,6 +448,34 @@ static void ls2010_restore_pipe(struct ls2010_sdhci_plat *plat, u32 tx_cfg,
 	}
 }
 
+static int ls2010_apply_tap(struct ls2010_sdhci_plat *plat, u32 tap)
+{
+	u32 val;
+	int ret;
+
+	ret = regmap_write(plat->pipe, LS2010_PIPE_TAP,
+			   tap | LS2010_TAP_PRELOAD);
+	if (ret) {
+		return ret;
+	}
+	ret = regmap_write(plat->pipe, LS2010_PIPE_TAP, tap);
+	if (ret) {
+		return ret;
+	}
+	ret = regmap_write(plat->pipe, LS2010_PIPE_CTRL, 0);
+	if (ret) {
+		return ret;
+	}
+	ret = regmap_read(plat->pipe, LS2010_PIPE_TAP, &val);
+	if (ret) {
+		return ret;
+	}
+	if (val != tap) {
+		return -EIO;
+	}
+	return 0;
+}
+
 static int ls2010_load_clk(struct sdhci_host *host,
 			   struct ls2010_sdhci_plat *plat, u32 clk)
 {
@@ -451,7 +484,7 @@ static int ls2010_load_clk(struct sdhci_host *host,
 	struct clk *rx = &plat->clks[LS2010_SDHCI_CLK_RX];
 	struct ls2010_clk_state old_tx, old_rx;
 	ulong rate;
-	u32 base_hz, rx_hz, tx_cfg, tap;
+	u32 base_hz, rx_hz, tx_cfg, tap, target_tap;
 	u32 old_tx_cfg = 0, old_tap = 0, old_ctrl = 0;
 	bool pipe_saved = false;
 	int ret;
@@ -512,6 +545,20 @@ static int ls2010_load_clk(struct sdhci_host *host,
 	base_hz = rate;
 	gear = ls2010_pick_gear(base_hz,
 				host->mmc->selected_mode == MMC_DDR_52);
+	if (!gear) {
+		log_warning("ls2010 sdhci: unsupported tx clock %u Hz\n",
+			    base_hz);
+		ret = -EINVAL;
+		goto err_restore;
+	}
+	target_tap = gear->tap;
+	if (host->mmc->selected_mode == MMC_DDR_52) {
+		target_tap = ((u32)plat->ddr52_rx << 11) | BIT(10) |
+			     plat->ddr52_tx;
+	} else if (host->mmc->selected_mode == MMC_HS_200 &&
+		   plat->hs200_tap_valid) {
+		target_tap = plat->hs200_tap;
+	}
 
 	if (gear->rx_src == 2u) {
 		ret = ls2010_clk_set_parent(rx, "clk_cpll_200m");
@@ -536,7 +583,7 @@ static int ls2010_load_clk(struct sdhci_host *host,
 		goto err_restore;
 	}
 	ret = regmap_write(plat->pipe, LS2010_PIPE_TAP,
-			   gear->tap | LS2010_TAP_PRELOAD);
+			   target_tap | LS2010_TAP_PRELOAD);
 	if (ret) {
 		goto err_restore;
 	}
@@ -550,7 +597,7 @@ static int ls2010_load_clk(struct sdhci_host *host,
 		goto err_restore;
 	}
 	plat->clk_enabled[LS2010_SDHCI_CLK_RX] = true;
-	ret = regmap_write(plat->pipe, LS2010_PIPE_TAP, gear->tap);
+	ret = regmap_write(plat->pipe, LS2010_PIPE_TAP, target_tap);
 	if (ret) {
 		goto err_restore;
 	}
@@ -573,7 +620,7 @@ static int ls2010_load_clk(struct sdhci_host *host,
 	if (ret) {
 		goto err_restore;
 	}
-	if (tx_cfg != gear->tx_cfg || tap != gear->tap) {
+	if (tx_cfg != gear->tx_cfg || tap != target_tap) {
 		log_warning("ls2010 sdhci: delay line did not stick\n");
 		ret = -EINVAL;
 		goto err_restore;
@@ -656,6 +703,9 @@ static int ls2010_sdhci_set_ios_post(struct sdhci_host *host)
 	case MMC_DDR_52:
 		reg |= SDHCI_CTRL_UHS_DDR50;
 		break;
+	case MMC_HS_200:
+		reg |= SDHCI_CTRL_UHS_SDR104;
+		break;
 	default:
 		log_warning("ls2010 sdhci: unsupported timing mode %d\n",
 			    mmc->selected_mode);
@@ -679,10 +729,106 @@ static int ls2010_sdhci_set_ios_post(struct sdhci_host *host)
 	return 0;
 }
 
+static int ls2010_sdhci_execute_tuning(struct mmc *mmc, u8 opcode)
+{
+	struct ls2010_sdhci_plat *plat = dev_get_plat(mmc->dev);
+	const struct ls2010_emmc_gear *gear;
+	ulong rate;
+	u32 tap;
+	u32 final_tap;
+	u32 restore_tap;
+	int best_start = 0;
+	int best_len = 0;
+	int cur_start = 0;
+	int cur_len = 0;
+	int restore_ret;
+	int rx;
+	int ret;
+
+	if (opcode != MMC_CMD_SEND_TUNING_BLOCK_HS200) {
+		return -EINVAL;
+	}
+	if (!plat->pipe) {
+		return -EIO;
+	}
+	for (rx = 0; rx < 128; rx++) {
+		tap = ((u32)rx << 11) | BIT(10) | LS2010_HS200_TX_TAP;
+		ret = ls2010_apply_tap(plat, tap);
+		if (ret) {
+			goto restore;
+		}
+		if (!mmc_send_tuning(mmc, opcode)) {
+			if (!cur_len) {
+				cur_start = rx;
+			}
+			cur_len++;
+			if (cur_len > best_len) {
+				best_len = cur_len;
+				best_start = cur_start;
+			}
+		} else {
+			cur_len = 0;
+		}
+	}
+	if (!best_len) {
+		ret = -EIO;
+		goto restore;
+	}
+	rx = best_start + best_len / 2;
+	final_tap = ((u32)rx << 11) | BIT(10) | LS2010_HS200_TX_TAP;
+	ret = ls2010_apply_tap(plat, final_tap);
+	if (ret) {
+		goto restore;
+	}
+	plat->hs200_tap = final_tap;
+	plat->hs200_tap_valid = true;
+	return 0;
+
+restore:
+	plat->hs200_tap_valid = false;
+	rate = clk_get_rate(&plat->clks[LS2010_SDHCI_CLK_TX]);
+	gear = ls2010_pick_gear((u32)rate, false);
+	restore_tap = gear ? gear->tap : 0x00020436u;
+	restore_ret = ls2010_apply_tap(plat, restore_tap);
+	if (restore_ret) {
+		ret = restore_ret;
+	}
+	return ret;
+}
+
 static const struct sdhci_ops ls2010_sdhci_ops = {
 	.set_clock = ls2010_sdhci_set_clock,
 	.set_ios_post = ls2010_sdhci_set_ios_post,
+	.platform_execute_tuning = ls2010_sdhci_execute_tuning,
 };
+
+static int ls2010_parse_ddr52_delay(struct udevice *dev,
+				    struct ls2010_sdhci_plat *plat)
+{
+	u32 vals[2];
+	int len;
+	int ret;
+
+	plat->ddr52_tx = LS2010_DDR52_DEFAULT_TX;
+	plat->ddr52_rx = LS2010_DDR52_DEFAULT_RX;
+	len = dev_read_size(dev, "mmc-ddr52-delay");
+	if (len < 0) {
+		return 0;
+	}
+	if (len != 8) {
+		return -EINVAL;
+	}
+	ret = dev_read_u32_array(dev, "mmc-ddr52-delay", vals, 2);
+	if (ret) {
+		return -EINVAL;
+	}
+	if (vals[0] > 127u || vals[1] > 127u) {
+		return -EINVAL;
+	}
+	plat->ddr52_tx = vals[0];
+	plat->ddr52_rx = vals[1];
+	return 0;
+}
 
 static int ls2010_sdhci_of_to_plat(struct udevice *dev)
 {
@@ -699,6 +845,11 @@ static int ls2010_sdhci_of_to_plat(struct udevice *dev)
 	}
 
 	ret = mmc_of_parse(dev, cfg);
+	if (ret) {
+		return ret;
+	}
+
+	ret = ls2010_parse_ddr52_delay(dev, plat);
 	if (ret) {
 		return ret;
 	}
