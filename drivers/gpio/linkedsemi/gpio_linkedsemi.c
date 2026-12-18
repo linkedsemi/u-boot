@@ -10,8 +10,6 @@
 #include <dm/pinctrl.h>
 #include <dm/read.h>
 
-
-
 #define LS_GPIO_O		0x0c8
 #define LS_GPIO_OE		0x0ec
 #define LS_GPIO_I		0x110
@@ -25,21 +23,14 @@
 #define LS_GPIO_AIO_NR		8
 #define LS_GPIO_AIO_AE_BIT0	16
 
-
-
-
-
-
 #define LS_GRP_STRIDE		0x4
 #define LS_GPIO_NR_GROUPS	9
 #define LS_GPIO_NPINS		254
-
 
 #define LS_GRP2_PU_IL		0x1a8
 #define LS_GRP2_PU_J		0x1ac
 #define LS_GRP2_PU_K		0x1b0
 #define LS_PU_GRP2_EXTRA	2
-
 
 struct ls_grp2_pu_map {
 	u8 bit_start;
@@ -54,8 +45,6 @@ static const struct ls_grp2_pu_map ls_grp2_pu_table[] = {
 	{ 16, 24, LS_GRP2_PU_K,  0 },
 	{ 24, 32, LS_GRP2_PU_IL, 8 },
 };
-
-
 
 struct ls_gpio_group {
 	u8 base;
@@ -74,7 +63,6 @@ static const struct ls_gpio_group ls_groups[LS_GPIO_NR_GROUPS] = {
 	{ 241, 13 },
 };
 
-
 struct ls_grp67_remap {
 	u8 from_grp;
 	u8 from_start;
@@ -84,22 +72,15 @@ struct ls_grp67_remap {
 };
 
 static const struct ls_grp67_remap ls_grp67_remap[] = {
-
 	{ 6, 16, 27, 7, -16 },
-
 	{ 7,  0, 12, 7,  12 },
-
 	{ 7, 13, 20, 6,   3 },
-
 	{ 7, 21, 24, 6,   3 },
 };
-
 
 struct ls_gpio_priv {
 	void __iomem *base;
 };
-
-
 
 static int ls_gpio_check_offset(struct udevice *dev, unsigned int offset)
 {
@@ -111,7 +92,6 @@ static int ls_gpio_check_offset(struct udevice *dev, unsigned int offset)
 
 	return 0;
 }
-
 
 static void ls_pin_to_group(unsigned int offset, unsigned int *grp,
 			    unsigned int *bit)
@@ -142,8 +122,6 @@ static void ls_pin_to_group(unsigned int offset, unsigned int *grp,
 	*bit = offset;
 }
 
-
-
 static inline u32 ls_read(struct ls_gpio_priv *priv, u32 off)
 {
 	return readl(priv->base + off);
@@ -170,7 +148,6 @@ static u32 ls_grp_reg(u32 base, unsigned int grp)
 	return base + grp * LS_GRP_STRIDE;
 }
 
-
 static void ls_gpio_aio_digital_enable(struct ls_gpio_priv *priv,
 				       unsigned int grp, unsigned int bit)
 {
@@ -186,9 +163,6 @@ static void ls_gpio_aio_digital_enable(struct ls_gpio_priv *priv,
 	aio = bit - LS_GPIO_AIO_BIT0;
 	ls_rmw(priv, LS_GPIO_AIO_AE, BIT(LS_GPIO_AIO_AE_BIT0 + aio), 0);
 }
-
-
-
 
 static u32 ls_pu_reg(unsigned int offset)
 {
@@ -221,7 +195,6 @@ static u32 ls_pd_reg(unsigned int offset)
 	return LS_GPIO_PD_BASE + grp * LS_GRP_STRIDE;
 }
 
-
 static unsigned int ls_pu_bit(unsigned int offset)
 {
 	unsigned int grp, bit;
@@ -242,8 +215,6 @@ static unsigned int ls_pu_bit(unsigned int offset)
 	}
 	return bit;
 }
-
-
 
 static int ls_gpio_direction_input(struct udevice *dev, unsigned int offset)
 {
@@ -405,11 +376,6 @@ static int ls_gpio_set_flags(struct udevice *dev, unsigned int offset,
 	return 0;
 }
 
-
-
-
-
-
 static const struct dm_gpio_ops ls_gpio_ops = {
 	.direction_input	= ls_gpio_direction_input,
 	.direction_output	= ls_gpio_direction_output,
@@ -418,8 +384,6 @@ static const struct dm_gpio_ops ls_gpio_ops = {
 	.get_function		= ls_gpio_get_function,
 	.set_flags		= ls_gpio_set_flags,
 };
-
-
 
 static int ls_gpio_probe(struct udevice *dev)
 {
@@ -453,7 +417,6 @@ static int ls_gpio_probe(struct udevice *dev)
 	if (!priv->base) {
 		return -EINVAL;
 	}
-
 
 	return 0;
 }
