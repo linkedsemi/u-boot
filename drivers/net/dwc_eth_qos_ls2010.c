@@ -1071,15 +1071,18 @@ static const struct eqos_config eqos_ls2010_sgmii_config = {
 
 void *eqos_get_driver_data(struct udevice *dev)
 {
-	if (device_is_compatible(dev, "linkedsemi,ls2010-dwmac-sgmii")) {
+	switch (dev_read_phy_mode(dev)) {
+	case PHY_INTERFACE_MODE_SGMII:
 		return (void *)&eqos_ls2010_sgmii_config;
-	}
-
-	if (device_is_compatible(dev, "linkedsemi,ls2010-dwmac-rgmii")) {
+	case PHY_INTERFACE_MODE_RGMII:
+	case PHY_INTERFACE_MODE_RGMII_ID:
+	case PHY_INTERFACE_MODE_RGMII_RXID:
+	case PHY_INTERFACE_MODE_RGMII_TXID:
 		return (void *)&eqos_ls2010_rgmii_config;
+	default:
+		pr_err("ls2010: unsupported phy-mode\n");
+		return NULL;
 	}
-
-	return NULL;
 }
 
 static int ls2010_dwmac_bind(struct udevice *dev)
@@ -1103,8 +1106,7 @@ static int ls2010_dwmac_bind(struct udevice *dev)
 }
 
 static const struct udevice_id ls2010_dwmac_ids[] = {
-	{ .compatible = "linkedsemi,ls2010-dwmac-rgmii" },
-	{ .compatible = "linkedsemi,ls2010-dwmac-sgmii" },
+	{ .compatible = "linkedsemi,ls2010-dwmac" },
 	{ }
 };
 

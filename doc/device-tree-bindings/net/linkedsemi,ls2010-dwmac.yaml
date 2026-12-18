@@ -15,11 +15,7 @@ description: |
   phy-mode "rgmii", leaving the PHY internal delays disabled.
 properties:
   compatible:
-    oneOf:
-      - items:
-          - const: linkedsemi,ls2010-dwmac-rgmii
-      - items:
-          - const: linkedsemi,ls2010-dwmac-sgmii
+    const: linkedsemi,ls2010-dwmac
 
   reg:
     maxItems: 1
@@ -132,17 +128,15 @@ required:
 allOf:
   - if:
       properties:
-        compatible:
-          contains:
-            const: linkedsemi,ls2010-dwmac-rgmii
+        phy-mode:
+          const: rgmii
     then:
       required:
         - linkedsemi,periph-sys
   - if:
       properties:
-        compatible:
-          contains:
-            const: linkedsemi,ls2010-dwmac-sgmii
+        phy-mode:
+          const: sgmii
     then:
       required:
         - linkedsemi,ana-sys
